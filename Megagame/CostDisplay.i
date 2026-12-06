@@ -28,44 +28,155 @@ DMASET	EQU	DMA_SET|DMA_MASTER|DMA_BPL|DMA_COPPER|DMA_BLITTER|DMA_SPRITE
 TIT_DMASET	EQU	DMA_SET|DMA_MASTER|DMA_BPL|DMA_COPPER|DMA_BLITTER
 
 * COSTANTI
-; ---- BOB e spritesheet (OMINO / NEMICO) ----
-; Un frame e' BOB_W x BOB_H px. Lo slot orizzontale nello sheet e' PIU' LARGO
-; dell'arte: con uno shift di 1..15 px il blit di BOB_W px si spalma su
-; una word in piu', e quella word deve essere NERA. Da qui i 16 px di
-; stacco fra un frame e l'altro. Non e' il padding a proteggere il rendering
-; (la maschera e' il selettore del cookie cut), ma con lo slot pieno ogni
-; lettura resta dentro il proprio frame e la riga divide esatta.
-; Queste quattro descrivono l'ASSET e sono la sorgente da cui le Init
-; riempiono bob_Larghezza / bob_Altezza / bob_Frames / bob_Bande.
-BOB_W            	EQU     32				; larghezza frame (px)
-BOB_H            	EQU     32				; altezza frame (px)
-OMINO_FRAMES     	EQU     8				; frame di animazione per direzione
-OMINO_DIR	      	EQU     8				; bande verticali (vedi DirectionDeltas)
+; ---- BOB e spritesheet: OMINO e NEMICO, che NON sono piu' uguali ----
+; Dal 15 novembre 2026 il player e' alto TRE tile e il nemico ne resta due.
+; Fino a quel giorno una sola coppia BOB_W/BOB_H descriveva tutti e due, e le
+; Init ci scrivevano dentro la stessa cosa: comodo finche' i due sheet erano
+; gemelli, falso appena smettono di esserlo. Adesso ogni entita' ha la sua
+; coppia, e da quella discendono sheet, maschera e box di collisione.
+;
+; Lo slot orizzontale nello sheet e' PIU' LARGO dell'arte: con uno shift di
+; 1..15 px il blit di W px si spalma su una word in piu', e quella word deve
+; essere NERA. Da qui i 16 px di stacco fra un frame e l'altro. Non e' il
+; padding a proteggere il rendering (la maschera e' il selettore del cookie
+; cut), ma con lo slot pieno ogni lettura resta dentro il proprio frame e la
+; riga divide esatta.
+OMINO_W			EQU		32		; player: larghezza frame (px) = 2 tile
+OMINO_H			EQU		48		; player: altezza frame (px) = 3 tile
+NEMICO_W		EQU		32		; nemico: 2 tile
+NEMICO_H		EQU		32		; nemico: 2 tile
 
-; Dimensioni REALI del file: Omino32.raw e Nemico32.raw sono 61440 byte,
-; cioe' 384x256 px a 5 piani = 12288 byte per piano. Servono in fase di
-; ASSEMBLAGGIO, dove la struct non esiste ancora: dimensionano OMINO_MASK e
-; NEMICO_MASK con ds.b e vanno passate a BuildBobMask.
-; NON sono due numeri da tenere allineati a mano con la geometria: SONO la
+; IL LAYOUT ERA IN COMUNE E NON LO E' PIU'. Si chiamavano SHEET_FRAMES e
+; SHEET_BANDE, e il commento qui diceva "se un giorno il nemico ne volesse un
+; numero diverso si sdoppiano": e' successo il contrario, a sdoppiarsi e' stato
+; il PLAYER, che dal 6 dicembre 2026 ha cinque sequenze con fotogrammi e bande
+; ognuna sua (qui sotto). Questi due restano del NEMICO soltanto, e portano il
+; suo nome: un nome generico su un valore che descrive una sola entita' e'
+; esattamente il commento falso che fa perdere tempo.
+; Il nemico tiene le otto bande in ordine di ottante, cioe' bob_Banda a
+; BANDA_DA_DIREZIONE e la maschera che fa il resto. Va bene: lui gira davvero
+; in otto direzioni, e per lui le celle disegnate sono celle che si vedono.
+NEMICO_FRAMES		EQU		8		; frame di animazione per direzione
+NEMICO_BANDE		EQU		8		; bande verticali (vedi DirectionDeltas)
+
+; Dimensioni REALI dei file. Servono in fase di ASSEMBLAGGIO, dove la struct
+; non esiste ancora: dimensionano le maschere con ds.b e vanno passate a
+; BuildBobMask.
+; NON sono numeri da tenere allineati a mano con la geometria: SONO la
 ; geometria. Una riga di sheet porta un frame per ogni fotogramma, e un frame
 ; occupa (larghezza/16+1) word, perche' la word in piu' e' lo stacco su cui si
-; spalma lo shift orizzontale. L'altezza e' una banda per direzione. Cambia
-; BOB_W, BOB_H, OMINO_FRAMES o OMINO_DIR e queste seguono da sole: prima
-; erano dichiarate a parte e una guardia verificava che le due strade si
-; incontrassero, adesso la strada e' una.
-OMINO_SHEET_W      EQU     (BOB_W/16+1)*2*OMINO_FRAMES*8	; px, larghezza del file
-OMINO_SHEET_H      EQU     BOB_H*OMINO_DIR					; righe del file
-PLANE_SIZE       	EQU     (OMINO_SHEET_W/8)*OMINO_SHEET_H	; byte per bitplane
+; spalma lo shift orizzontale. L'altezza e' una banda per riga di bande.
+NEMICO_SHEET_W		EQU		(NEMICO_W/16+1)*2*NEMICO_FRAMES*8
+NEMICO_SHEET_H		EQU		NEMICO_H*NEMICO_BANDE
+NEMICO_PLANE_SIZE	EQU		(NEMICO_SHEET_W/8)*NEMICO_SHEET_H
 
-; Volume di COLLISIONE, deliberatamente separato dalla grafica: la grafica e'
-; 32x32 ma il box resta 16x16, cosi' il livello e gli spawn tarati sul box
-; piccolo continuano a valere. IsBoxBlocked sonda a passo <=15 px + il bordo,
-; quindi funziona per qualunque valore senza saltare tile in mezzo.
-; NB: portandoli a BOB_W/BOB_H il nemico 1 (288,48) rientra nel muro di
-; tile(18,4) e va rispostato.
+; ===================== I FOGLI DEL PLAYER (6 dicembre 2026, secondo giro)
+; Cinque sequenze invece di due fogli a otto bande. Il perche' in una riga: con
+; otto bande in ordine di ottante si pagavano 96 celle per vederne 28, perche'
+; in platform bob_Direzione vale solo 0 (E) o 4 (W). Adesso la banda non e'
+; piu' l'ottante ma una delle tre qui sotto, la scrive il player in bob_Banda,
+; e ogni cella disegnata e' una cella che si vede.
+;
+; LE BANDE VOGLIONO DIRE LA STESSA COSA IN TUTTI I FOGLI, ed e' la regola che
+; tiene in piedi l'impianto: il numero di banda non va riletto sapendo quale
+; foglio e' legato. I fogli a due bande usano solo le prime due; solo l'idle
+; arriva alla terza, e tiene la quarta per la posa di "colpito", che oggi non
+; c'e' e che bob_Invuln gia' saprebbe quando mostrare.
+BANDA_DX			EQU		0
+BANDA_SX			EQU		1
+BANDA_GIU			EQU		2		; verso lo schermo: partenza, tasto giu', caduta
+; (3 = libera, per la posa di colpito)
+;
+; I FOTOGRAMMI DEVONO ESSERE POTENZA DI 2 **SE L'ANIMAZIONE CICLA**, perche' il
+; wrap in DisegnaBOB e' `AND (bob_Frames-1)` e non un confronto di intervallo.
+; Il salto fa eccezione con dodici: non cicla, il fotogramma lo sceglie la
+; fisica (bob_IsMoving = ANIM_ESTERNA), e li' il wrap non viene nemmeno
+; eseguito. Le bande invece sono SEMPRE mascherate, quindi potenza di 2 sempre.
+; La prova e' la stessa del passo: i divisori di 16 sono tutti e soli 1,2,4,8,16.
+OMINO_IDLE_FRAMES	EQU		4
+OMINO_IDLE_BANDE	EQU		4		; DX, SX, GIU, piu' una libera
+OMINO_CAMM_FRAMES	EQU		8
+OMINO_CAMM_BANDE	EQU		2
+OMINO_CORSA_FRAMES	EQU		8
+OMINO_CORSA_BANDE	EQU		2
+OMINO_SALTO_FRAMES	EQU		12		; 3 stacco + 6 volo + 3 atterraggio
+OMINO_SALTO_BANDE	EQU		2
+OMINO_LANCIO_FRAMES	EQU		4
+OMINO_LANCIO_BANDE	EQU		2
 
-BOB_COLL_W       	EQU     BOB_W
-BOB_COLL_H       	EQU     BOB_H
+; Le guardie. Le bande sempre; i fotogrammi solo dove l'animazione cicla.
+	IFNE	16-(16/OMINO_IDLE_FRAMES)*OMINO_IDLE_FRAMES
+ERRORE_IDLE_FRAMES_NON_POT2		EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_IDLE_BANDE)*OMINO_IDLE_BANDE
+ERRORE_IDLE_BANDE_NON_POT2		EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_CAMM_FRAMES)*OMINO_CAMM_FRAMES
+ERRORE_CAMM_FRAMES_NON_POT2		EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_CAMM_BANDE)*OMINO_CAMM_BANDE
+ERRORE_CAMM_BANDE_NON_POT2		EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_CORSA_FRAMES)*OMINO_CORSA_FRAMES
+ERRORE_CORSA_FRAMES_NON_POT2	EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_CORSA_BANDE)*OMINO_CORSA_BANDE
+ERRORE_CORSA_BANDE_NON_POT2		EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_SALTO_BANDE)*OMINO_SALTO_BANDE
+ERRORE_SALTO_BANDE_NON_POT2		EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_LANCIO_FRAMES)*OMINO_LANCIO_FRAMES
+ERRORE_LANCIO_FRAMES_NON_POT2	EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_LANCIO_BANDE)*OMINO_LANCIO_BANDE
+ERRORE_LANCIO_BANDE_NON_POT2	EQU		1/0
+	ENDC
+; La banda piu' alta che il codice nomina deve esistere nel foglio che la usa:
+; BANDA_GIU la chiede solo l'idle, ed e' l'unico foglio con piu' di due bande.
+	IFLE	OMINO_IDLE_BANDE-BANDA_GIU
+ERRORE_IDLE_SENZA_BANDA_GIU		EQU		1/0
+	ENDC
+	IFLE	OMINO_CAMM_BANDE-BANDA_SX
+ERRORE_CAMM_SENZA_BANDA_SX		EQU		1/0
+	ENDC
+
+; La geometria di ogni foglio DISCENDE da fotogrammi e bande, come per gli
+; altri due sheet: una riga porta un fotogramma per slot, uno slot e' l'arte
+; piu' la word di stacco su cui si spalma lo shift, una banda per riga di
+; bande. Larghezza e altezza del fotogramma sono le stesse per tutte e cinque
+; le sequenze: e' lo stesso personaggio.
+OMINO_IDLE_SHEET_W		EQU		(OMINO_W/16+1)*2*OMINO_IDLE_FRAMES*8
+OMINO_IDLE_SHEET_H		EQU		OMINO_H*OMINO_IDLE_BANDE
+OMINO_IDLE_PLANE_SIZE	EQU		(OMINO_IDLE_SHEET_W/8)*OMINO_IDLE_SHEET_H
+OMINO_CAMM_SHEET_W		EQU		(OMINO_W/16+1)*2*OMINO_CAMM_FRAMES*8
+OMINO_CAMM_SHEET_H		EQU		OMINO_H*OMINO_CAMM_BANDE
+OMINO_CAMM_PLANE_SIZE	EQU		(OMINO_CAMM_SHEET_W/8)*OMINO_CAMM_SHEET_H
+OMINO_CORSA_SHEET_W		EQU		(OMINO_W/16+1)*2*OMINO_CORSA_FRAMES*8
+OMINO_CORSA_SHEET_H		EQU		OMINO_H*OMINO_CORSA_BANDE
+OMINO_CORSA_PLANE_SIZE	EQU		(OMINO_CORSA_SHEET_W/8)*OMINO_CORSA_SHEET_H
+OMINO_SALTO_SHEET_W		EQU		(OMINO_W/16+1)*2*OMINO_SALTO_FRAMES*8
+OMINO_SALTO_SHEET_H		EQU		OMINO_H*OMINO_SALTO_BANDE
+OMINO_SALTO_PLANE_SIZE	EQU		(OMINO_SALTO_SHEET_W/8)*OMINO_SALTO_SHEET_H
+OMINO_LANCIO_SHEET_W	EQU		(OMINO_W/16+1)*2*OMINO_LANCIO_FRAMES*8
+OMINO_LANCIO_SHEET_H	EQU		OMINO_H*OMINO_LANCIO_BANDE
+OMINO_LANCIO_PLANE_SIZE	EQU		(OMINO_LANCIO_SHEET_W/8)*OMINO_LANCIO_SHEET_H
+
+; Volume di COLLISIONE. Oggi coincide con la grafica per tutti e due, ma resta
+; una EQU a parte e non un alias scritto a mano: e' la manopola con cui si
+; separano "quanto e' grande" da "quanto occupa", ed e' gia' stata usata
+; (fino al 2 agosto il box restava 16x16 con la grafica a 32x32).
+; IsBoxBlocked sonda a passo <=15 px piu' il bordo, quindi funziona per
+; qualunque valore senza saltare tile in mezzo.
+OMINO_COLL_W		EQU		OMINO_W
+OMINO_COLL_H		EQU		OMINO_H
+NEMICO_COLL_W		EQU		NEMICO_W
+NEMICO_COLL_H		EQU		NEMICO_H
+
+; I test di contatto fra player e nemico (Combattimento.i, IsOverlapPlayer) non
+; presuppongono che le due misure coincidano: sono confronti a DUE LATI, uno
+; per ogni estremo, e reggono anche se un giorno divergono. Costano quanto il
+; valore assoluto che facevano prima, anzi una NEG in meno.
 ; ===================== DIMENSIONI DELLA MAPPA =====================
 ; Le uniche due manopole del livello, e descrivono un FILE: la mappa non e'
 ; piu' un blocco dc.w qui dentro ma grafica/mappa1.raw, una word per tile,

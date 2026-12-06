@@ -17,11 +17,17 @@ InitFalo:
 	MOVE.L	#FALO_MASK,bob_Mask(A0)
 	MOVE.W	#FALO_W,bob_Larghezza(A0)
 	MOVE.W	#FALO_H,bob_Altezza(A0)
+	; Il falo' non collide con nessuno (e' scenografia, primo slot di BobArray
+	; e quindi dietro a tutti), ma il box si riempie per non lasciare due zeri
+	; in mezzo alla struct. Box = arte.
+	MOVE.W	#FALO_W,bob_CollW(A0)
+	MOVE.W	#FALO_H,bob_CollH(A0)
 	MOVE.W	#FALO_FRAMES,bob_Frames(A0)
 	MOVE.W	#1,bob_Bande(A0)		; una banda sola: nessuna direzione
 	MOVE.W	#ANIM_ESTERNA,bob_IsMoving(A0)
 	MOVE.W	#FALO_INTRO_IDX,bob_AnimFrame(A0)
 	MOVE.W	#0,bob_Direzione(A0)
+	MOVE.W	#BANDA_DA_DIREZIONE,bob_Banda(A0)	; una banda sola: la maschera e' 0
 	MOVE.W	#0,bob_FrameCont(A0)
 	MOVE.W	#0,bob_Damage(A0)		; non fa male: e' scenografia
 	MOVE.W	#0,bob_X(A0)			; li ricalcola DisegnaBOBs dalla camera

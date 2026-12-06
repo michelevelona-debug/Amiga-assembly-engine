@@ -16,19 +16,37 @@
 ; finestra visibile e dalla dimensione del BOB, ed entrambe sono cambiate.
 ; CENTER_X restava giusto per caso (144 = (320-32)/2), CENTER_Y no: 120 era
 ; (256-16)/2, cioe' tarato su uno schermo alto 256 righe e un BOB 16x16.
-; Con BG_VIS_ROWS=176 e BOB_H=32 il valore corretto e' 72: erano 48 px di
+; Con BG_VIS_ROWS=176 e un player di 32 px il valore era 72: erano 48 px di
 ; errore sul punto in cui la camera decide di seguire il player.
-CENTER_X        EQU     (VIS_COLS*16-BOB_W)/2   ; = 144
-CENTER_Y        EQU     (BG_VIS_ROWS-BOB_H)/2   ; = 72 (era 120)
+; CENTRANO IL BOX DEL PLAYER, quindi seguono OMINO_W/OMINO_H e non una
+; taglia generica: col player alto 48 px CENTER_Y scende da 72 a 64, cioe' la
+; camera lo tiene 8 px piu' in alto sullo schermo. Non e' un effetto
+; collaterale da correggere: e' il centro del CORPO che resta al centro, e il
+; corpo e' cresciuto verso l'alto.
+CENTER_X        EQU     (VIS_COLS*16-OMINO_W)/2   ; = 144
+CENTER_Y        EQU     (BG_VIS_ROWS-OMINO_H)/2   ; = 64 (era 72 col player di 32)
 
 RettangoloScrollNelCentro:
 	MOVEM.L	D0/A0,-(SP)
 	LEA		Player,A0
 
-	; Asse X: se bob_X != CENTER_X, azzera ScrllX
+	; Asse X: la camera scrolla se il player sta nella FINESTRA attorno a
+	; CENTER_X. Era un'uguaglianza esatta, e andava bene finche' il passo era
+	; 1, perche' con passo 1 il player passa su CENTER_X per forza. Dal 6
+	; dicembre 2026 il passo e' 1 o 2 e l'uguaglianza non basta piu': il perche'
+	; sta accanto a CAM_FINESTRA_X in CostGioco.i, col conto della parita'.
+	; L'ASSE Y QUI SOTTO NON HA LA STESSA CURA E NON GLI SERVE: in platform
+	; ScrllY lo riscrive CalcolaInseguimentoCameraY DOPO questa routine, e
+	; quello ha la sua tolleranza (CAM_DEADZONE_Y) piu' il passo da 1 px per
+	; riallinearsi. L'uguaglianza su Y conta solo in 8 direzioni, dove il passo
+	; verticale e' 1. Non copiare qui la finestra "per simmetria".
 	MOVE.W	bob_X(A0),D0
-	CMP.W	#CENTER_X,D0
-	BEQ.S	.x_centered
+	SUB.W	#CENTER_X,D0
+	BPL.S	.x_dist
+	NEG.W	D0						; D0 = |bob_X - CENTER_X|
+.x_dist:
+	CMP.W	#CAM_FINESTRA_X,D0
+	BLT.S	.x_centered
 	CLR.W	ScrllX
 .x_centered:
 
@@ -101,10 +119,44 @@ IsTileBlocked:
 *   A 16x16 degenera nei soliti 4 angoli: stesso costo di prima.
 *   NIENTE COMPENSAZIONE: il BOB e' disegnato alla SUA posizione mondo (X,Y),
 *   cioe' sulle stesse tile che qui vengono controllate.
+*   **A2 = IL BOB CHE SI STA MUOVENDO**, e il box si legge da li'.
+*   Fino al 15 novembre 2026 la taglia era una EQU globale: andava bene finche'
+*   tutti i bob erano uguali. Per una mezza giornata sono state due EQU e due
+*   porte d'ingresso, una per il player e una per il nemico; adesso e' una
+*   porta sola e la taglia e' STATO DELL'ENTITA' (bob_CollW/bob_CollH). Il
+*   giorno che un terzo bob collide non c'e' una terza porta da scrivere, e non
+*   c'e' nessun punto in cui si possa nominare la taglia sbagliata.
+*   A2 NON PUO' ESSERE ZERO: prima lo era, per dire "non escludere nessuno" a
+*   IsOverlapEnemies. Adesso dice CHI si muove, e chi si muove esiste sempre -
+*   l'esclusione di se stesso ne discende invece di essere un caso a parte.
 IsBoxBlocked:
-	MOVEM.L	D4-D7,-(SP)
+	MOVE.W	D3,-(SP)				; D3 e' ingresso del ciclo: salvo quello di chi chiama
+	MOVE.W	bob_CollW(A2),D2
+	MOVE.W	bob_CollH(A2),D3
+	BSR.S	IsBoxBlockedWH
+	MOVE.W	(SP)+,D3
+	TST.B	D2						; riapplico Z dopo la MOVE
+	RTS
+
+* IsBoxBlockedWH - il ciclo di sonde, con la taglia del box in ingresso.
+*   INPUT:  D0 = WorldX, D1 = WorldY (angolo alto-sinistro)
+*           D2.W = larghezza del box, D3.W = altezza del box
+*   OUTPUT: D2 = 0 libero, !=0 bloccato; Z aggiornato
+*           D0/D1 e tutti gli altri registri preservati (D3 lo rimette la
+*           MOVEM, quindi chi chiama se lo era salvato lo ritrova com'era).
+IsBoxBlockedWH:
+	MOVEM.L	D3-D7,-(SP)
 	MOVE.W	D0,D6					; X base
 	MOVE.W	D1,D7					; Y base
+	; I DUE LIMITI IN UN REGISTRO SOLO, impacchettati. Dentro il ciclo servono
+	; sei valori vivi (base X e Y, dx, dy, ultima colonna, ultima riga) e i
+	; registri liberi sono cinque. In basso l'ultima COLONNA, in alto l'ultima
+	; RIGA: lo SWAP costa quattro cicli e si paga una volta per RIGA di sonde,
+	; non per sonda.
+	SUBQ.W	#1,D3					; ultima riga del box
+	SWAP	D3
+	MOVE.W	D2,D3
+	SUBQ.W	#1,D3					; ultima colonna, nella meta' bassa
 	MOVEQ	#0,D5					; dy
 .loopY:
 	MOVEQ	#0,D4					; dx
@@ -116,25 +168,30 @@ IsBoxBlocked:
 	BSR.W	IsTileBlocked			; tocca solo D0/D1/D2/A1
 	TST.B	D2
 	BNE.S	.fine					; una sonda bloccata basta
-	CMP.W	#BOB_COLL_W-1,D4
+	CMP.W	D3,D4
 	BEQ.S	.nextY					; era gia' il bordo destro
 	ADD.W	#16,D4
-	CMP.W	#BOB_COLL_W-1,D4
+	CMP.W	D3,D4
 	BLS.S	.loopX
-	MOVE.W	#BOB_COLL_W-1,D4		; ultima sonda = bordo destro
+	MOVE.W	D3,D4					; ultima sonda = bordo destro
 	BRA.S	.loopX
 .nextY:
-	CMP.W	#BOB_COLL_H-1,D5
+	SWAP	D3						; adesso in basso c'e' l'ultima RIGA
+	CMP.W	D3,D5
 	BEQ.S	.fine					; era gia' il bordo basso
 	ADD.W	#16,D5
-	CMP.W	#BOB_COLL_H-1,D5
-	BLS.S	.loopY
-	MOVE.W	#BOB_COLL_H-1,D5		; ultima sonda = bordo basso
+	CMP.W	D3,D5
+	BLS.S	.riprendi
+	MOVE.W	D3,D5					; ultima sonda = bordo basso
+.riprendi:
+	SWAP	D3						; rimetto l'ultima colonna in basso
 	BRA.S	.loopY
 .fine:
+	; D2 porta gia' l'esito dell'ultima sonda: zero se si e' usciti per
+	; esaurimento, non zero se una sonda ha trovato muro. Non si ricalcola.
 	MOVE.W	D6,D0					; ripristino gli input
 	MOVE.W	D7,D1
-	MOVEM.L	(SP)+,D4-D7
+	MOVEM.L	(SP)+,D3-D7
 	TST.B	D2						; riapplico Z
 	RTS
 * IsOverlapEnemies
@@ -146,15 +203,20 @@ IsBoxBlocked:
 *     (Xa - Xb) >= -15 AND (Xa - Xb) <= 15
 *     (Ya - Yb) >= -15 AND (Ya - Yb) <= 15
 *   INPUT:  D0 = WorldX candidata, D1 = WorldY candidata
-*           A2 = puntatore opzionale a un BOB DA ESCLUDERE (puo' essere 0)
-*           [usato se un nemico controlla rispetto agli altri nemici, per
-*            non confrontarsi con se stesso]
+*           A2 = IL BOB CHE SI MUOVE, mai zero. Da lui vengono due cose: il
+*            box del candidato, e l'esclusione di se stesso dal confronto.
+*            Prima A2 era "chi escludere, 0 = nessuno", e il player ci passava
+*            zero; adesso il player ci passa se stesso, il che esclude un bob
+*            che nell'array Enemies non c'e' comunque - stesso effetto, ma il
+*            puntatore e' sempre buono e ci si puo' leggere il box.
 *   OUTPUT: Z=1 se NESSUN overlap (libero), Z=0 se overlap rilevato
 *           D0/D1 preservati
 *           D2 = 0 se libero, !=0 se overlap (per coerenza con IsBoxBlocked)
 *           Tutti gli altri registri preservati.
 IsOverlapEnemies:
-	MOVEM.L	D3-D5/A0,-(SP)
+	MOVEM.L	D3-D7/A0,-(SP)
+	MOVE.W	bob_CollW(A2),D6		; il box di CHI SI MUOVE, una volta sola
+	MOVE.W	bob_CollH(A2),D7		; fuori dal ciclo: non cambia per nessuno
 
 	LEA		Enemies,A0
 	MOVEQ	#ENEMY_COUNT-1,D5
@@ -167,21 +229,34 @@ IsOverlapEnemies:
 	CMPA.L	A2,A0
 	BEQ.S	.next
 
-	; Test sovrapposizione X: |D0 - bob_WorldX(A0)| < 16
+	; Test X, a DUE LATI perche' i due box possono avere taglie diverse.
+	; Due intervalli [Xc, Xc+Wc) e [Xa, Xa+Wa) si toccano se e solo se
+	;   Xc < Xa+Wa  E  Xa < Xc+Wc , cioe', con d = Xc - Xa:
+	;   -(Wcand-1) <= d <= Waltro-1
+	; ATTENZIONE ALL'ORDINE: il limite BASSO vuole la larghezza del CANDIDATO
+	; e quello ALTO quella dell'ALTRO, non viceversa. Invertirli da' la
+	; risposta giusta solo finche' i due box sono uguali - cioe' sbaglia
+	; esattamente nel caso per cui questo codice e' stato riscritto.
+	; Con due taglie uguali degenera nei vecchi [-15,15].
 	MOVE.W	D0,D3
-	SUB.W	bob_WorldX(A0),D3		; D3 = D0 - enemyX
-	; D3 in range [-15, 15] ?
-	CMP.W	#-(BOB_COLL_W-1),D3
+	SUB.W	bob_WorldX(A0),D3		; D3 = Xcandidata - Xaltro
+	MOVE.W	D6,D4
+	SUBQ.W	#1,D4
+	NEG.W	D4						; D4 = -(Wcandidato-1)
+	CMP.W	D4,D3
 	BLT.S	.next					; troppo a sinistra -> non sovrappone
-	CMP.W	#BOB_COLL_W,D3
+	CMP.W	bob_CollW(A0),D3
 	BGE.S	.next					; troppo a destra -> non sovrappone
 
-	; Test sovrapposizione Y
-	MOVE.W	D1,D4
-	SUB.W	bob_WorldY(A0),D4		; D4 = D1 - enemyY
-	CMP.W	#-(BOB_COLL_H-1),D4
+	; Test Y, stessa forma e stesso ordine
+	MOVE.W	D1,D3
+	SUB.W	bob_WorldY(A0),D3		; D3 = Ycandidata - Yaltro
+	MOVE.W	D7,D4
+	SUBQ.W	#1,D4
+	NEG.W	D4						; D4 = -(Hcandidato-1)
+	CMP.W	D4,D3
 	BLT.S	.next
-	CMP.W	#BOB_COLL_H,D4
+	CMP.W	bob_CollH(A0),D3
 	BGE.S	.next
 
 	; Sia X che Y sovrapposti -> COLLISIONE
@@ -193,15 +268,18 @@ IsOverlapEnemies:
 	DBRA	D5,.loop
 
 .done:
-	MOVEM.L	(SP)+,D3-D5/A0
+	MOVEM.L	(SP)+,D3-D7/A0
 	TST.B	D2						; setta Z in base al risultato
 	RTS
 
 * IsOverlapPlayer
-*   Controlla se un BOB 16x16 a posizione (D0, D1) si sovrappone con
-*   il Player.
+*   Controlla se un BOB del NEMICO a posizione (D0, D1) si sovrappone col
+*   Player. I due box non hanno piu' la stessa altezza, quindi il confronto
+*   non e' piu' simmetrico: da un lato si misura col box del nemico, dall'altro
+*   con quello del player. Con due taglie uguali degenera nei vecchi numeri.
 *   Usato dai nemici per evitare di camminare sul player.
 *   INPUT:  D0 = WorldX candidata, D1 = WorldY candidata
+*           A2 = il bob che si muove: da li' viene il box del candidato
 *   OUTPUT: Z=1 se NO overlap, Z=0 se overlap
 *           D2 = 0 libero, !=0 overlap
 *           D0/D1 preservati
@@ -209,21 +287,27 @@ IsOverlapPlayer:
 	MOVEM.L	D3-D4,-(SP)
 	MOVEQ	#0,D2					; default libero
 
-	; Test X
+	; Test X: -(Wcand-1) <= (Xcand - Xplayer) <= Wplayer-1
 	MOVE.W	D0,D3
-	SUB.W	Player+bob_WorldX,D3
-	CMP.W	#-(BOB_COLL_W-1),D3
-	BLT.S	.done
-	CMP.W	#BOB_COLL_W,D3
-	BGE.S	.done
+	SUB.W	Player+bob_WorldX,D3	; D3 = Xcandidata - Xplayer
+	MOVE.W	bob_CollW(A2),D4
+	SUBQ.W	#1,D4
+	NEG.W	D4						; D4 = -(Wcand-1)
+	CMP.W	D4,D3
+	BLT.S	.done					; il candidato tutto a sinistra del player
+	CMP.W	Player+bob_CollW,D3
+	BGE.S	.done					; tutto a destra
 
-	; Test Y
-	MOVE.W	D1,D4
-	SUB.W	Player+bob_WorldY,D4
-	CMP.W	#-(BOB_COLL_H-1),D4
-	BLT.S	.done
-	CMP.W	#BOB_COLL_H,D4
-	BGE.S	.done
+	; Test Y, stessa forma
+	MOVE.W	D1,D3
+	SUB.W	Player+bob_WorldY,D3	; D3 = Ycandidata - Yplayer
+	MOVE.W	bob_CollH(A2),D4
+	SUBQ.W	#1,D4
+	NEG.W	D4
+	CMP.W	D4,D3
+	BLT.S	.done					; tutto SOPRA il player
+	CMP.W	Player+bob_CollH,D3
+	BGE.S	.done					; tutto sotto
 
 	MOVEQ	#1,D2					; overlap
 .done:
@@ -242,7 +326,7 @@ IsOverlapPlayer:
 *           D2 = 0 libero, !=0 bloccato
 *           D0/D1 preservati
 IsEnemyBlocked:
-	BSR.W	IsBoxBlocked			; tile?
+	BSR.W	IsBoxBlocked			; tile? col box di A2, che e' questo nemico
 	BNE.S	.blocked
 	BSR.W	IsOverlapPlayer			; player?
 	BNE.S	.blocked

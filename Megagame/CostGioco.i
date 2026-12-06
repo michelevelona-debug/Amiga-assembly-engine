@@ -13,7 +13,7 @@
 ; (grigi $0777/$0888/$0aaa della rampa 20-31 in Tiles.cop).
 ; --- Descrizione dell'ASSET: e' da qui che InitPietra riempie la struct ---
 ; L'arte occupa i primi 16 px dello slot; il resto e' lo stacco che serve
-; allo shift orizzontale, esattamente come per BOB_W nello sheet dell'omino.
+; allo shift orizzontale, esattamente come per OMINO_W nello sheet dell'omino.
 ; PIETRA_H e l'altezza del FOTOGRAMMA: coincide con l'altezza del file solo
 ; perche' lo sheet ha una banda sola, e questo e' un caso, non una regola.
 PIETRA_W			EQU		16				; larghezza arte (px)
@@ -87,8 +87,8 @@ TILEYMAX			EQU		MAPPA_ROWS-(BG_VIS_ROWS/16)
 ; quando il suo box tocca il confine, non prima. C'era un -32 cablato che lo
 ; bloccava due tile prima: a fermarlo dove serve ci pensano gia' IsBoxBlocked
 ; (tile) e IsOverlapEnemies (nemici), controllati subito dopo questo clamp.
-PLAYER_MAX_X    	EQU		(MAPPA_COLS*16)-BOB_COLL_W
-PLAYER_MAX_Y    	EQU		(MAPPA_ROWS*16)-BOB_COLL_H
+PLAYER_MAX_X    	EQU		(MAPPA_COLS*16)-OMINO_COLL_W
+PLAYER_MAX_Y    	EQU		(MAPPA_ROWS*16)-OMINO_COLL_H
 PLAYER_SPAWN_X  	EQU		48					; spawn in coordinate MONDO: tile (3,3), libera
 PLAYER_SPAWN_Y  	EQU		48
 
@@ -111,23 +111,33 @@ PLAYER_SPAWN_Y  	EQU		48
 ; AggiornaFisicaPlayer. Il commento vecchio diceva "70 px in 21 frame": era la
 ; formula, non il salto.
 ;
-;   g    v      px/qd |  apice        salita  volo  |  lunghezza (1 px/qd)
-;   86  1792    7,00  |  77 px (4,8 t)  20 qd  43 qd |  43 px (2,7 tile)  <- prima
+;   g    v      px/qd |  apice        salita  volo  |  lunghezza (PASSO_LENTO)
+;   86  1792    7,00  |  77 px (4,8 t)  20 qd  43 qd |  43 px (2,7 tile)
 ;   86  1856    7,25  |  82 px (5,1 t)  20 qd  45 qd |  45 px (2,8 tile)
-;   86  1920    7,50  |  88 px (5,5 t)  22 qd  46 qd |  46 px (2,9 tile)  <- ADESSO
+;   86  1920    7,50  |  88 px (5,5 t)  22 qd  46 qd |  46 px (2,9 tile)
 ;   86  1984    7,75  |  94 px (5,9 t)  23 qd  48 qd |  48 px (3,0 tile)
 ;   86  2048    8,00  | 100 px (6,2 t)  23 qd  49 qd |  49 px (3,1 tile)
 ;   80  1792    7,00  |  82 px (5,1 t)  21 qd  46 qd |  46 px (2,9 tile)
-;   80  1920    7,50  |  94 px (5,9 t)  23 qd  49 qd |  49 px (3,1 tile)
+;   80  1920    7,50  |  94 px (5,9 t)  23 qd  49 qd |  49 px (3,1 tile)  <- ADESSO
+; IL MARCATORE STAVA SULLA RIGA 86/1920 E MENTIVA da quando la gravita' e'
+; passata a 80, cioe' dal 30 settembre 2026. Corretto il 6 dicembre 2026.
+; La colonna lunghezza e' quella a PASSO_LENTO: a PASSO_VELOCE raddoppia,
+; quindi oggi i due salti sono 49 px (3,1 tile) e 98 px (6,1 tile).
 ;   72  1792    7,00  |  91 px (5,7 t)  24 qd  51 qd |  51 px (3,2 tile)
 ;
 ; **LUNGHEZZA E ALTEZZA NON SONO INDIPENDENTI**, e va saputo prima di chiedere
 ; un salto "piu' lungo ma non piu' alto": la lunghezza e' il TEMPO DI VOLO per
 ; la velocita' orizzontale, e con questi due soli parametri l'apice cresce come
 ; v^2 mentre il volo cresce come v. Allungare di poco vuol dire alzare di
-; parecchio. L'unico modo di appiattire l'arco e' una terza manopola che qui
-; non c'e': una velocita' orizzontale IN ARIA diversa da quella a terra
-; (oggi sono la stessa cosa, `bob_Speed` = 1 px/quadro).
+; parecchio. L'unico modo di appiattire l'arco e' una terza manopola: una
+; velocita' orizzontale IN ARIA diversa da quella a terra. QUELLA MANOPOLA
+; ANCORA NON C'E', e il 6 dicembre 2026 non e' stata aggiunta: in aria il passo
+; e' quello con cui si e' staccati, non uno suo. Quello che e' cambiato e' che
+; i passi a terra sono DUE (PASSO_LENTO e PASSO_VELOCE, qui sotto), quindi i
+; salti sono due, lungo l'uno il doppio dell'altro - due archi della STESSA
+; forma percorsi a due velocita', non un arco appiattito. La tabella qui sopra
+; resta valida: le sue lunghezze sono quelle a passo 1, da raddoppiare per il
+; salto veloce.
 GRAVITA_88		EQU		80		; 0,312 px/quadro^2 in 8.8
 MAX_FALL_88		EQU		8*256	; 8 px/quadro di caduta massima (invariata)
 JUMP_VEL_88		EQU		-1920	; 7,5 px/quadro verso l'alto (negativa = su)
@@ -141,12 +151,52 @@ GUARDIA_SALTO_TUNNEL	EQU		1/0
 	IFGT	MAX_FALL_88-15*256
 GUARDIA_CADUTA_TUNNEL	EQU		1/0
 	ENDC
+; ===================== LE DUE VELOCITA' DEL PLAYER =====================
+; Il passo orizzontale era un +-1 LETTERALE dentro il gestore della tastiera,
+; e bob_Speed - che pure c'era - lo leggevano solo i nemici. Dal 6 dicembre
+; 2026 bob_Speed vuol dire la stessa cosa per tutti: quanti pixel sposta
+; QUESTO bob in un quadro. Per il player lo scrive la rampa, quadro per
+; quadro; per i nemici resta 1 come prima.
+PASSO_LENTO		EQU		1		; px/quadro appena si comincia a camminare
+PASSO_VELOCE	EQU		2		; px/quadro dopo che la rampa e' matura
+; Quanti quadri di movimento CONTINUO servono per passare al passo veloce.
+; A passo lento sono anche i PIXEL percorsi, quindi 16 vuol dire "dopo una
+; tile di cammino". E' la taratura: si cambia questo numero e basta.
+RAMPA_QUADRI	EQU		16
+; IL PASSO DEVE DIVIDERE 16, come CAM_STEP_Y. ControllaBordi fa
+; PixelOffX += ScrllX e poi UNA sola sottrazione di 16: con un passo che non
+; divide 16 l'offset non torna mai a zero sul confine della tile.
+	IFNE	16-(16/PASSO_VELOCE)*PASSO_VELOCE
+ERRORE_PASSO_NON_DIVIDE_16	EQU		1/0
+	ENDC
+	IFLE	PASSO_VELOCE-PASSO_LENTO
+ERRORE_PASSI_NON_CRESCENTI	EQU		1/0
+	ENDC
+
 CAM_STEP_Y		EQU		8		; passo scroll verticale camera (px/frame, DEVE dividere 16: 1/2/4/8)
 CAM_DEADZONE_Y	EQU		8		; tolleranza verticale camera (>= CAM_STEP_Y per evitare oscillazione)
+; LA FINESTRA DI AGGANCIO DELLA CAMERA SULLA X, e non c'era perche' il passo
+; era sempre 1. RettangoloScrollNelCentro aggancia la camera al player solo se
+; bob_X e' uguale a CENTER_X, e con passo 1 il player ci passa sopra per forza.
+; Con passo 2 no: bob_X = WorldX - CameraX, e finche' la camera e' ferma bob_X
+; cambia di PASSO per quadro, quindi la sua PARITA' non cambia mai. Basta un
+; quadro camminato a passo 1 per renderla incompatibile con un CENTER_X pari e
+; il player scavalca il centro all'infinito (143 -> 145) senza mai agganciare
+; la camera: va a finire contro il bordo dello schermo e li' resta.
+; NON E' IL GEMELLO DI CAM_DEADZONE_Y, anche se il nome ci somiglierebbe: quella
+; e' la tolleranza dell'inseguimento in CalcolaInseguimentoCameraY, questa e' la
+; larghezza della finestra dentro RettangoloScrollNelCentro. Due meccanismi
+; diversi, due routine diverse; il nome lo dice per non far perdere tempo.
+CAM_FINESTRA_X	EQU		PASSO_VELOCE
+; La finestra |bob_X - CENTER_X| < F copre 2F-1 valori consecutivi, e un passo
+; S li scavalca tutti se S > 2F-1. Questa e' la condizione vera, non "F >= S".
+	IFGT	PASSO_VELOCE-(CAM_FINESTRA_X*2-1)
+ERRORE_FINESTRA_X_SCAVALCABILE	EQU		1/0
+	ENDC
 ; SECONDO TETTO DEL SALTO, e sta QUI e non accanto a JUMP_VEL_88 perche' Devpac
 ; valuta una IFxx dove la incontra e CAM_STEP_Y e' definita due righe sopra.
 ; La camera insegue a CAM_STEP_Y px per quadro: se il player sale piu' in fretta
-; le scappa, si arrampica verso il bordo alto dello schermo e a -BOB_H
+; le scappa, si arrampica verso il bordo alto dello schermo e a -OMINO_H
 ; DisegnaBOB lo culla, cioe' sparisce a meta' salto. Oggi 7,5 contro 8: il
 ; margine e' mezzo pixel per quadro, quindi alzando ancora il salto va alzato
 ; anche il passo della camera.
@@ -175,12 +225,63 @@ KEY_RELEASE_BIT 	EQU 	7	   		; bit 7 del keycode decodificato
 ; Passo di animazione di DEFAULT, copiato in bob_AnimDelay dalle Init. Non e'
 ; piu' la legge per tutti: ogni bob puo' avere il suo.
 ANIM_DELAY			EQU 	3
+; Il respiro va piu' piano del cammino, se no non e' un respiro. 4 fotogrammi
+; per 12 quadri fa un giro ogni 48 quadri, poco meno di un secondo a 50 Hz.
+; Lo scrive in bob_AnimDelay il blocco della posa in fondo a LeggiJoystick, che
+; rimette ANIM_DELAY quando si riprende a camminare: sono due EQU, quindi non
+; c'e' nessun valore da salvare e rimettere.
+IDLE_DELAY			EQU		12
+CAMM_DELAY			EQU		ANIM_DELAY	; il cammino tiene il passo di sempre
+CORSA_DELAY			EQU		2			; la corsa gira piu' in fretta del cammino
+SALTO_DELAY			EQU		2			; stacco e atterraggio: quadri per fotogramma
+LANCIO_DELAY		EQU		2			; 4 fotogrammi in 8 quadri, poi tiene l'ultimo
+	IFGE	CORSA_DELAY-CAMM_DELAY
+ERRORE_CORSA_NON_PIU_VELOCE_DEL_CAMMINO		EQU		1/0
+	ENDC
+; LA DIVISIONE DEI DODICI FOTOGRAMMI DEL SALTO. Lo stacco scorre una volta in
+; salita, il volo e' un ciclo che gira finche' si e' per aria, l'atterraggio
+; scorre una volta al contatto e poi tiene l'ultimo fotogramma finche' la posa
+; non viene lasciata. I due indici di partenza si DERIVANO dalle lunghezze: il
+; giorno che si sposta un fotogramma da un gruppo all'altro si cambia un numero
+; solo, non tre.
+SALTO_N_STACCO		EQU		3
+SALTO_N_VOLO		EQU		6
+SALTO_N_ATTER		EQU		3
+SALTO_DA_VOLO		EQU		SALTO_N_STACCO
+SALTO_DA_ATTER		EQU		SALTO_N_STACCO+SALTO_N_VOLO
+	IFNE	OMINO_SALTO_FRAMES-(SALTO_N_STACCO+SALTO_N_VOLO+SALTO_N_ATTER)
+ERRORE_SALTO_GRUPPI_NON_TORNANO		EQU		1/0
+	ENDC
 ; Terza posizione di bob_IsMoving: il fotogramma lo decide il proprietario
 ; del bob e DisegnaBOB non lo tocca. Vedi il blocco Animazione in DisegnaBOB.
 ANIM_ESTERNA	EQU		-1
+; Stessa idea per la BANDA dello sheet, e sta qui accanto apposta perche' e' lo
+; stesso meccanismo letto cinque righe piu' in la' nella stessa routine.
+; bob_Banda dice QUALE RIGA del foglio disegnare. Finche' vale questo valore la
+; riga la detta bob_Direzione, cioe' l'ottante, ed e' il comportamento di
+; sempre: nemici, pietra e falo' non lo cambieranno mai.
+; SERVE PERCHE' I DUE CONCETTI NON SONO LO STESSO. bob_Direzione e' un fatto di
+; GIOCO (dove guarda l'entita', 0=E ... 7=NE) e lo leggono l'AI e il
+; combattimento; la banda e' un fatto di ARTE (quale riga ha il foglio in uso).
+; Coincidono solo finche' ogni foglio ha otto bande in ordine di ottante. Un
+; foglio a due bande destra/sinistra non ci sta: la maschera AND (bande-1) vale
+; 1 e butta via il bit 2, quello che distingue E=0 da W=4.
+BANDA_DA_DIREZIONE	EQU		-1
 
 ; ----- Bullet (proiettile sprite hardware) -----
 BULLET_COOLDOWNC	EQU		10			; frame di cooldown tra due spari
+; LA GUARDIA DEL LANCIO STA QUI E NON ACCANTO A LANCIO_DELAY, ed e' lo stesso
+; motivo per cui il secondo tetto del salto sta accanto a CAM_STEP_Y: Devpac
+; valuta una IFxx DOVE LA INCONTRA, in una passata sola, e piu' in su
+; BULLET_COOLDOWNC non esiste ancora. Messa la', l'assemblatore si ferma con
+; "expression must be constant" su una riga che sembra giusta.
+; Il vincolo: i quadri di animazione del lancio non devono superare il
+; cooldown, se no la sequenza viene tagliata a meta'. Non e' stretto - l'ultimo
+; fotogramma si tiene comunque - ma oltre il cooldown la posa finisce prima di
+; essere stata mostrata tutta.
+	IFGT	OMINO_LANCIO_FRAMES*LANCIO_DELAY-BULLET_COOLDOWNC
+ERRORE_LANCIO_PIU_LUNGO_DEL_COOLDOWN		EQU		1/0
+	ENDC
 
 ; ----- PARABOLA DELLA PIETRA -----
 ; La pietra e' LANCIATA a 30 gradi, non sparata. Le velocita' sono in VIRGOLA

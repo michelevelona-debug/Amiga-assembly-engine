@@ -22,6 +22,17 @@
 # ogni operando di forma incerta conta il massimo - quindi un numero sotto 127
 # e' affidabile e uno appena sopra va GUARDATO, non creduto. Per esserne certi
 # si assembla.
+#
+# CORRETTO IL 6 DICEMBRE 2026: NON VEDEVA I SALTI A ETICHETTA GLOBALE.
+# La ricerca del bersaglio era (etichetta_globale_corrente, nome), cioe' solo
+# le locali del proprio ambito; un `BSR.S BuildBobMask`, che punta a una
+# globale dichiarata piu' avanti, non si trovava in tabella e veniva SALTATO
+# SENZA DIRLO. Erano DICIANNOVE salti invisibili su 441, e due di loro stanno a
+# +110 su un limite di 127: la consegna che li spinge fuori portata avrebbe
+# ricevuto un "nessuno si e' allungato" dallo strumento e un `branch out of
+# range` da vasm. Adesso la globale e' il RIPIEGO della locale, e i bersagli
+# che restano irrisolti si CONTANO e si stampano invece di sparire: un
+# misuratore che tace e' peggio di nessun misuratore (regola 10).
 # ============================================================================
 import os, re, sys
 
@@ -91,23 +102,36 @@ def _dimensione(riga):
     return n
 
 
+IRRISOLTI = []      # (routine, mnemonico, bersaglio, riga) non trovati
+
+
 def salti(path):
-    """{ (routine, riga, mnemonico, destinazione) : distanza in byte }"""
+    """{ (routine, mnemonico, destinazione, riga) : distanza in byte }
+
+    Il bersaglio si cerca PRIMA fra le locali dell'ambito corrente e POI fra le
+    globali: un `Bcc.S` puo' puntare a una globale (vedi la nota in testa), e
+    prima quei salti sparivano. Quelli che non si trovano nemmeno cosi' finiscono
+    in IRRISOLTI e li stampa main(): sono simboli di macro o di terze parti, e
+    vanno visti, non ignorati."""
     righe = open(path, encoding='utf-8').read().split('\n')
     # primo giro: posizione in byte di ogni riga e di ogni etichetta
     pos, p = [], 0
     ultima_globale = '?'
-    etichette = {}
+    locali, globali = {}, {}
     for l in righe:
         pos.append(p)
         m = ETICHETTA.match(l)
         if m:
             nome = m.group(1)
-            if not nome.startswith('.'):
+            if nome.startswith('.'):
+                locali[(ultima_globale, nome)] = p
+            else:
                 ultima_globale = nome
-            etichette[(ultima_globale, nome)] = p
+                globali[nome] = p
+                locali[(ultima_globale, nome)] = p
         p += _dimensione(l)
     # secondo giro: i salti corti
+    del IRRISOLTI[:]
     fuori = {}
     ultima_globale = '?'
     for n, l in enumerate(righe):
@@ -117,12 +141,24 @@ def salti(path):
         m = CORTI.match(l)
         if not m:
             continue
-        dest = etichette.get((ultima_globale, m.group(2)))
+        bersaglio = m.group(2)
+        dest = locali.get((ultima_globale, bersaglio))
         if dest is None:
+            dest = globali.get(bersaglio)
+        if dest is None:
+            IRRISOLTI.append((ultima_globale, m.group(1).upper(), bersaglio, n + 1))
             continue
-        fuori[(ultima_globale, m.group(1).upper(), m.group(2), n + 1)] = \
+        fuori[(ultima_globale, m.group(1).upper(), bersaglio, n + 1)] = \
             dest - (pos[n] + 2)
     return fuori
+
+
+def _stampa_irrisolti():
+    if not IRRISOLTI:
+        return
+    print('%d salti corti con bersaglio NON TROVATO (non misurati):' % len(IRRISOLTI))
+    for rout, mnem, dest, riga in IRRISOLTI[:10]:
+        print('  riga %5d %-26s %s.S %s' % (riga, rout, mnem, dest))
 
 
 def main():
@@ -154,6 +190,7 @@ def main():
                 if abs(v) > abs(vecchio):
                     allungati.append((k, vecchio, v))
         print('salti corti: %d prima, %d adesso' % (len(prima), len(ora)))
+        _stampa_irrisolti()
         if not allungati:
             print('NESSUNO si e\' allungato.')
             return 0
@@ -167,6 +204,7 @@ def main():
         return 0
     guardare = [(k, v) for k, v in ora.items() if abs(v) > 120]
     print('salti corti: %d' % len(ora))
+    _stampa_irrisolti()
     peggio = sorted(ora.items(), key=lambda x: -abs(x[1]))[:10]
     for (rout, mnem, dest, riga), v in peggio:
         nota = '  <-- DA GUARDARE' if abs(v) > 120 else ''

@@ -530,11 +530,57 @@ GUARDIA_TILES_RAW	EQU		1/0
 	ENDC
 	ENDC
 
-OMINO:
-	incbin	"grafica/Omino32.raw"
+; IL PLAYER HA CINQUE FOGLI, uno per sequenza, e il nemico uno solo. Le
+; guardie legano la lunghezza VERA di ogni file alla geometria dichiarata in
+; CostDisplay.i: senza, riesportare un foglio con un altro numero di fotogrammi
+; farebbe leggere a DisegnaBOB byte che non sono suoi, in silenzio.
+; Li rigenera tutti `py tools\genera-omino.py <nome>.raw`, e la geometria la
+; legge da li': non ci sono numeri da tenere in pari a mano.
+; I DUE FOGLI DI PRIMA, Omino32.raw e Omino32Idle.raw, non si incbinnano piu'.
+; Restano sul disco finche' non li si toglie a mano; `py tools\sposta-risorse.py`
+; li segnala, perche' grafica/ deve contenere esattamente quello che serve alla
+; build e niente altro.
+OMINO_IDLE:
+	incbin	"grafica/OminoIdle.raw"
+OMINO_IDLE_FINE:
+	IFNE	(OMINO_IDLE_FINE-OMINO_IDLE)-OMINO_IDLE_PLANE_SIZE*5
+GUARDIA_OMINO_IDLE_RAW	EQU		1/0
+	ENDC
+
+OMINO_CAMM:
+	incbin	"grafica/OminoCammino.raw"
+OMINO_CAMM_FINE:
+	IFNE	(OMINO_CAMM_FINE-OMINO_CAMM)-OMINO_CAMM_PLANE_SIZE*5
+GUARDIA_OMINO_CAMM_RAW	EQU		1/0
+	ENDC
+
+OMINO_CORSA:
+	incbin	"grafica/OminoCorsa.raw"
+OMINO_CORSA_FINE:
+	IFNE	(OMINO_CORSA_FINE-OMINO_CORSA)-OMINO_CORSA_PLANE_SIZE*5
+GUARDIA_OMINO_CORSA_RAW	EQU		1/0
+	ENDC
+
+OMINO_SALTO:
+	incbin	"grafica/OminoSalto.raw"
+OMINO_SALTO_FINE:
+	IFNE	(OMINO_SALTO_FINE-OMINO_SALTO)-OMINO_SALTO_PLANE_SIZE*5
+GUARDIA_OMINO_SALTO_RAW	EQU		1/0
+	ENDC
+
+OMINO_LANCIO:
+	incbin	"grafica/OminoLancio.raw"
+OMINO_LANCIO_FINE:
+	IFNE	(OMINO_LANCIO_FINE-OMINO_LANCIO)-OMINO_LANCIO_PLANE_SIZE*5
+GUARDIA_OMINO_LANCIO_RAW	EQU		1/0
+	ENDC
 
 NEMICO:
 	incbin	"grafica/Nemico32.raw"
+NEMICO_FINE:
+	IFNE	(NEMICO_FINE-NEMICO)-NEMICO_PLANE_SIZE*5
+GUARDIA_NEMICO_RAW	EQU		1/0
+	ENDC
 
 PIETRA:
 	incbin	"grafica/Pietra.raw"

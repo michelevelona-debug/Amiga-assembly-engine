@@ -360,6 +360,13 @@ IntentY:		dc.w	0
 
 ; --- Stato fisica platform ---
 UpNow:			dc.w	0		; tasto SU/salto premuto in questo frame
+; Il tasto GIU'. Prima finiva solo in ScrllY, che in platform viene azzerato
+; prima del lookup della direzione: premere giu' non faceva assolutamente
+; niente. Adesso seleziona l'idle rivolto allo schermo. Simmetrico a UpNow,
+; scritto negli stessi due punti (bit 0 del joystick e arrow_dn) e azzerato in
+; testa a LeggiJoystick. Non ha un DownPrev: non serve un fronte, serve lo
+; stato, perche' la posa si sceglie da capo a ogni quadro.
+DownNow:		dc.w	0		; tasto GIU' premuto in questo frame
 UpPrev:			dc.w	0		; stato del tasto SU nel frame precedente (per il fronte)
 GravityOn:		dc.w	1		; 1 = platform (gravita'), 0 = movimento 8 direzioni (toggle col tasto G)
 
@@ -487,18 +494,59 @@ VentoT:
 	rsreset
 bob_X			rs.w	1		; coordinata X
 bob_Y 			rs.w	1		; coordinata Y
-bob_Speed 		rs.W	1		; velocità da 1 a 3
+bob_Speed 		rs.W	1		; px/quadro di QUESTO bob. Per i nemici 1, come e'
+								; sempre stato; per il player lo scrive la rampa
+								; (PASSO_LENTO o PASSO_VELOCE) a ogni quadro.
+; LA RAMPA DEL PASSO, stato del PLAYER e non del mondo: se un giorno un nemico
+; dovesse accelerare servirebbe un suo contatore, quindi per la regola 6 sta
+; nella struct e non fra le globali. Due word, cosi' bob_Length resta multiplo
+; di 4. Le scrive e le legge un blocco solo, in fondo a LeggiJoystick.
+; NON C'E' UN CAMPO PER LA VELOCITA' DEL SALTO: in aria il contatore si
+; CONGELA, e un contatore fermo da' un passo fermo. La fotografia allo stacco
+; e' quella, senza un terzo campo da tenere in pari.
+bob_RampaCont	rs.W	1		; quadri di movimento continuo nello stesso verso
+bob_RampaDir	rs.W	1		; il verso in cui li conta: -1, +1, oppure 0 =
+								; nessuno. In aria va a 0, e poiche' 0 e'
+								; diverso da qualunque verso, il primo quadro a
+								; terra azzera il contatore da se': e' cosi' che
+								; l'atterraggio fa ripartire piano SENZA un
+								; secondo rilevatore di fronte (quello di
+								; bob_Grounded ce l'ha gia' SuonoPassi).
 bob_Direzione	rs.W	1		; 0=E, 1=SE, 2=S, 3=SW, 4=W, 5=NW, 6=N, 7=NE
 bob_AnimFrame	rs.W	1		; 0..7: frame di animazione
-bob_Stato		rs.W	1		; campo per lo stato del bob
-; I due campi LONG stanno qui e non piu' in fondo: con bob_Stato davanti
-; cadono a offset 12 e 16, cioe' allineati a 4 come l'inizio dell'array.
+; LA RIGA DEL FOGLIO DA DISEGNARE, oppure BANDA_DA_DIREZIONE (-1) per dire
+; "la detta bob_Direzione", che e' il comportamento di sempre e quello che
+; scrivono tutte e quattro le Init. Il perche' di un campo separato sta accanto
+; a BANDA_DA_DIREZIONE in CostGioco.i: la direzione e' un fatto di gioco, la
+; banda e' un fatto di arte, e coincidono solo coi fogli a otto bande.
+; QUESTO CAMPO NON E' NUOVO: ha preso il posto di bob_Stato, che era dichiarato
+; dal principio e non lo leggeva nessuno (verificato con una grep su tutti i
+; moduli e su Gioco.s). Quindi la struct non e' cresciuta di un byte,
+; bob_Length resta 80 e i due puntatori qui sotto non si sono spostati.
+bob_Banda		rs.W	1
+; I due campi LONG stanno qui e non piu' in fondo: con tre word davanti cadono
+; a offset 16 e 20, cioe' allineati a 4 come l'inizio dell'array.
 ; Su 68020 un accesso .L a indirizzo pari ma non multiplo di 4 costa un ciclo
-; di bus in piu'; e' poco, ma qui non costa niente ottenerlo.
+; di bus in piu'; e' poco, ma qui non costa niente ottenerlo. I numeri erano
+; 12 e 16 fino al 6 dicembre 2026: li ha spostati la rampa del passo, e quello
+; che conta e' il multiplo di 4, non il numero.
 bob_Gfx			rs.L	1		; puntatore alla grafica
 bob_Mask		rs.L	1		; maschera per-frame di QUESTO sheet (canale A)
-bob_Larghezza	rs.W	1		; larghezza del bob
-bob_Altezza		rs.W	1		; larghezza del bob
+bob_Larghezza	rs.W	1		; larghezza dell'ARTE del bob
+bob_Altezza		rs.W	1		; altezza dell'ARTE del bob
+; IL VOLUME DI COLLISIONE, e non e' una copia dei due qui sopra.
+; Sta nella struct per la regola 6: se una seconda entita' ne avesse bisogno
+; servirebbe una seconda copia, quindi e' stato dell'ENTITA'. Fino al 15
+; novembre 2026 era una EQU globale, e andava bene solo finche' tutti i bob
+; erano della stessa taglia: col player alto tre tile e il nemico due, una EQU
+; sola avrebbe dovuto mentire a uno dei due.
+; **RESTA SEPARATO DALL'ARTE** e non si deriva da bob_Larghezza/bob_Altezza:
+; la separazione e' gia' stata usata davvero (fino al 2 agosto il box restava
+; 16x16 con la grafica a 32x32) ed e' la manopola con cui si stacca "quanto e'
+; grande" da "quanto occupa". Le Init ci scrivono le EQU *_COLL_*, che restano
+; la sorgente; qui c'e' la verita' a runtime, una per entita'.
+bob_CollW		rs.W	1		; larghezza del box di collisione
+bob_CollH		rs.W	1		; altezza del box di collisione
 bob_FrameCont	rs.W	1		; conteggio frame per cambio
 bob_IsMoving	rs.W	1
 bob_Active		rs.W	1		; 1=attivo (da renderizzare/aggiornare), 0=morto/inesistente
@@ -564,6 +612,78 @@ bob_Length		rs.B	0		; dimensione della struttura
 ; contigua e il ciclo avanza di bob_Length per volta: se la struttura diventa
 ; dispari di 4, dal secondo bob in poi bob_Gfx e bob_Mask cadono disallineati.
 ; Aggiungendo campi si aggiungono in coppia, o si mette una word di riempimento.
+; bob_CollW e bob_CollH sono entrati IN COPPIA il 15 novembre 2026 e bob_RampaCont
+; e bob_RampaDir IN COPPIA il 6 dicembre 2026, quindi il multiplo di 4 regge:
+; bob_Length e' passata da 76 a 80.
+; QUI C'ERA SCRITTO che bob_Gfx e bob_Mask "restano agli offset 12 e 16", e dal
+; 6 dicembre 2026 e' falso: la rampa e' dichiarata PRIMA di loro e li ha spostati
+; a 16 e 20. Non e' un guasto, ed e' la ragione per cui la frase era inutile: la
+; cosa che conta non e' il NUMERO, e' che l'offset sia multiplo di 4 e che
+; bob_Length lo sia, cosi' i due puntatori restano allineati anche dal secondo
+; bob in poi. Nessuna riga di codice nomina quegli offset a numero (verificato
+; con una grep su tutti i moduli): si passa sempre per il simbolo, e le quattro
+; allocazioni in Gioco.s sono `ds.b bob_Length`. Quindi aggiungere campi dove
+; stanno meglio e' lecito; promettere un indirizzo fisso no.
+
+; ===================== LE POSE DEL PLAYER =====================
+; Una POSA e' un foglio piu' la sua geometria: quale arte, quale maschera,
+; quanti fotogrammi, quante bande, ogni quanto avanza. Prima questi cinque
+; valori stavano scritti a mano in due blocchi dentro LeggiJoystick e una
+; terza volta in InitPlayer: tre copie della stessa cosa, che e' esattamente
+; quello che la regola 5 vieta. Adesso stanno qui una volta sola e li applica
+; ApplicaPosa (in Bob.i).
+; NON C'E' UN bob_Posa, ed e' voluto: la posa in cui si trova un bob e' GIA'
+; scritta in bob_Gfx, che dice quale foglio e' legato. Un indice a parte
+; sarebbe una seconda copia della stessa verita', da tenere in pari con la
+; prima. ApplicaPosa riconosce "posa gia' applicata" confrontando il puntatore.
+	rsreset
+posa_Gfx		rs.L	1		; il foglio
+posa_Mask		rs.L	1		; la sua maschera, costruita al boot
+posa_Frames		rs.W	1		; fotogrammi per banda (potenza di 2: il wrap e' AND)
+posa_Bande		rs.W	1		; bande (potenza di 2: la maschera e' AND)
+posa_Delay		rs.W	1		; quadri fra un fotogramma e l'altro
+; COME AVANZA IL FOTOGRAMMA, e finisce in bob_IsMoving. Due valori:
+;   1              lo fa girare DisegnaBOB, in cerchio, un giro ogni Delay
+;   ANIM_ESTERNA   lo decide chi possiede la posa, e DisegnaBOB non lo tocca
+; Il salto e il lancio sono esterni perche' non sono cicli: il salto segue la
+; fisica (stacco, volo, atterraggio) e il lancio scorre una volta e tiene
+; l'ultimo. E' anche l'unico modo di avere i DODICI fotogrammi del salto: il
+; wrap di DisegnaBOB e' AND (frames-1) e vuole una potenza di 2, ma con
+; ANIM_ESTERNA quel wrap non viene nemmeno eseguito.
+; QUESTA WORD ERA IL RIEMPIMENTO messo il 6 dicembre per tenere la voce a 16
+; byte (i due LONG vogliono l'allineamento a 4). Adesso ha un mestiere, e la
+; voce resta lunga uguale.
+posa_Modo		rs.W	1
+POSA_LEN		rs.B	0		; 16 byte a voce, DERIVATO e non ricopiato
+
+; Gli indici. Li usa chi chiama ApplicaPosa; l'ordine qui e' l'ordine della
+; tabella sotto, e le due cose non si possono separare: c'e' la guardia sulla
+; lunghezza, ma nessuna guardia puo' accorgersi di due righe scambiate.
+POSA_IDLE		EQU		0
+POSA_CAMMINO	EQU		1
+POSA_CORSA		EQU		2
+POSA_SALTO		EQU		3
+POSA_LANCIO		EQU		4
+POSE_N			EQU		5
+
+	cnop	0,4					; le voci portano LONG: la tabella parte allineata
+TabPose:
+	dc.l	OMINO_IDLE, OMINO_IDLE_MASK
+	dc.w	OMINO_IDLE_FRAMES, OMINO_IDLE_BANDE, IDLE_DELAY, 1
+	dc.l	OMINO_CAMM, OMINO_CAMM_MASK
+	dc.w	OMINO_CAMM_FRAMES, OMINO_CAMM_BANDE, CAMM_DELAY, 1
+	dc.l	OMINO_CORSA, OMINO_CORSA_MASK
+	dc.w	OMINO_CORSA_FRAMES, OMINO_CORSA_BANDE, CORSA_DELAY, 1
+	dc.l	OMINO_SALTO, OMINO_SALTO_MASK
+	dc.w	OMINO_SALTO_FRAMES, OMINO_SALTO_BANDE, SALTO_DELAY, ANIM_ESTERNA
+	dc.l	OMINO_LANCIO, OMINO_LANCIO_MASK
+	dc.w	OMINO_LANCIO_FRAMES, OMINO_LANCIO_BANDE, LANCIO_DELAY, ANIM_ESTERNA
+TabPoseFine:
+; La tabella e' lunga quanto dice POSE_N, se no ApplicaPosa legge oltre la fine
+; con un indice valido e non se ne accorge nessuno.
+	IFNE	(TabPoseFine-TabPose)-POSE_N*POSA_LEN
+GUARDIA_TAB_POSE	EQU		1/0
+	ENDC
 
 EnemyInitTable:
 ;       WorldX, WorldY, Direzione, Active, AI, PF, Damage, InvulnMax

@@ -73,20 +73,34 @@ PannelloBuf:
 LightMask:
 	ds.b	LIGHT_MASK_BANDA*LIGHT_MASK_H	; 18 byte * 128 righe = 2304 byte
 
-; Maschera dell'OMINO: 1 bitplane (10240 byte = 40*256) calcolata al boot
-; come OR dei 5 bitplane dello spritesheet originale.
-; Il blitter la usa come canale B per il cookie-cut nei BOB.
-OMINO_MASK:
-	ds.b	PLANE_SIZE			; 1 plane mask (stesso pitch di OMINO)
+; Le maschere dei CINQUE fogli del player, 1 bitplane ciascuna, calcolate al
+; boot da BuildBobMasks come OR dei 5 piani del foglio. Il blitter le usa come
+; canale B per il cookie-cut.
+; OGNI FOGLIO VUOLE LA SUA, e non e' ridondanza: il PITCH e' diverso, perche'
+; i fotogrammi per riga sono 4, 8 o 12. Scambiare foglio senza scambiare
+; maschera lascerebbe il cookie-cut a ritagliare con la sagoma sbagliata e con
+; il passo di riga sbagliato, cioe' strisce. Le scambia ApplicaPosa, che le
+; prende da TabPose insieme al foglio: sono una coppia, e stanno nella stessa
+; voce di tabella apposta.
+OMINO_IDLE_MASK:
+	ds.b	OMINO_IDLE_PLANE_SIZE
+OMINO_CAMM_MASK:
+	ds.b	OMINO_CAMM_PLANE_SIZE
+OMINO_CORSA_MASK:
+	ds.b	OMINO_CORSA_PLANE_SIZE
+OMINO_SALTO_MASK:
+	ds.b	OMINO_SALTO_PLANE_SIZE
+OMINO_LANCIO_MASK:
+	ds.b	OMINO_LANCIO_PLANE_SIZE
 
 ; Maschera del NEMICO: i nemici usano lo stesso DisegnaBOB ma un altro sheet,
 ; quindi serve la loro silhouette, non quella dell'omino.
 NEMICO_MASK:
-	ds.b	PLANE_SIZE			; 1 plane mask (stesso pitch di NEMICO)
+	ds.b	NEMICO_PLANE_SIZE	; 1 plane mask (stesso pitch di NEMICO)
 
 ; Maschera della PIETRA (il proiettile). Sheet piu' piccolo degli altri due,
 ; quindi la sua maschera e' grande quanto UN piano DI QUESTO sheet, non
-; quanto PLANE_SIZE: e' il motivo per cui BuildBobMask ora prende la
+; quanto quello dell'omino: e' il motivo per cui BuildBobMask prende la
 ; dimensione del piano come parametro invece di leggerla da una EQU globale.
 PIETRA_MASK:
 	ds.b	PIETRA_PLANE_SIZE	; 1 plane mask (stesso pitch di PIETRA)

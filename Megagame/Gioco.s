@@ -342,6 +342,9 @@ START:
 	BSR.W	AggiornaNemici			; AI dei nemici (movimento)
 	BSR.W	Combattimento			; gestisce collisioni player-nemici (vita)
 	BSR.W	Proiettile				; gestione fire + proiettile (move, collisione)
+	BSR.W	ScegliPosaPlayer		; quale dei cinque fogli disegnare, e in che
+	;  verso. QUI e non con l'input: le servono bob_Grounded e bob_VelY gia'
+	;  aggiornati dalla fisica e bob_Cooldown appena decrementato da Proiettile
 	BSR.W	SuonoPassi				; passi del player: gira dopo la fisica, cosi'
 	;  legge un bob_Grounded gia' aggiornato
 	PROFMARK PH_BOB,$00FF			; ciano acceso

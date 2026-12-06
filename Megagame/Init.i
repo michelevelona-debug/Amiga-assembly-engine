@@ -7,21 +7,30 @@ InitPlayer:
 	MOVEM.L	A0,-(SP)
 
 	LEA	 	Player,A0
-	MOVE.W	#1,bob_Speed(A0)			; velocità default
-	MOVE.W	#2,bob_Direzione(A0)		; 0 = guarda a sud
-	MOVE.W	#0,bob_AnimFrame(A0)		; primo frame
-	MOVE.L	#OMINO,bob_Gfx(A0)			; puntatore allo spritesheet
-	MOVE.L	#OMINO_MASK,bob_Mask(A0)	; maschera per-frame dello stesso sheet
-	MOVE.W	#BOB_W,bob_Larghezza(A0)
-	MOVE.W	#BOB_H,bob_Altezza(A0)
-	; geometria dello sheet: bastano fotogrammi e bande, il resto lo deriva
-	; DisegnaBOB. I valori derivati coincidono con le vecchie EQU:
-	; blitW 3, slot 6, pitch 48, banda 1536, piano 12288 = PLANE_SIZE
-	MOVE.W	#OMINO_FRAMES,bob_Frames(A0)
-	MOVE.W	#OMINO_DIR,bob_Bande(A0)
-	MOVE.W	#ANIM_DELAY,bob_AnimDelay(A0)
-		MOVE.W	#0,bob_FrameCont(A0)
-	MOVE.W	#0,bob_IsMoving(A0)
+	MOVE.W	#PASSO_LENTO,bob_Speed(A0)	; si parte sempre da fermi, quindi lenti
+	MOVE.W	#0,bob_RampaCont(A0)
+	MOVE.W	#0,bob_RampaDir(A0)
+	MOVE.W	#2,bob_Direzione(A0)		; 2 = guarda a sud
+	; IL PLAYER NASCE FERMO E RIVOLTO ALLO SCHERMO, che e' quello che chiede
+	; la posa di partenza. La banda del player e' SEMPRE esplicita da qui in
+	; poi: BANDA_DA_DIREZIONE resta ai bob che hanno un foglio a otto bande in
+	; ordine di ottante, cioe' nemici, pietra e falo'.
+	MOVE.W	#BANDA_GIU,bob_Banda(A0)
+	; IL FOGLIO NON SI SCRIVE PIU' QUI. Gfx, maschera, fotogrammi, bande e passo
+	; dell'animazione erano scritti a mano in questa routine E in altri due
+	; punti dentro LeggiJoystick: tre copie degli stessi cinque valori. Adesso
+	; stanno in TabPose e li applica ApplicaPosa, che azzera anche fotogramma e
+	; contatore. Larghezza, altezza e box restano qui: non dipendono dalla posa.
+	; La struct e' in BSS, quindi bob_Gfx parte da zero e la posa si applica
+	; sempre: il confronto dentro ApplicaPosa non puo' farla saltare.
+	MOVEQ	#POSA_IDLE,D0
+	BSR.W	ApplicaPosa
+	MOVE.W	#OMINO_W,bob_Larghezza(A0)
+	MOVE.W	#OMINO_H,bob_Altezza(A0)
+	MOVE.W	#OMINO_COLL_W,bob_CollW(A0)
+	MOVE.W	#OMINO_COLL_H,bob_CollH(A0)
+	; bob_IsMoving non si scrive piu' qui: lo scrive ApplicaPosa dal modo della
+	; posa, ed e' l'unico posto in cui si scrive per il player.
 	MOVE.W	#1,bob_Active(A0)
 	; Posizione di RIPIEGO. La posizione vera la decide la mappa, con la tile
 	; TILE_VIA che cerca TrovaPartenza in coda a questa routine: questi due
@@ -80,6 +89,7 @@ InitEnemies:
 	MOVE.W	(A1)+,bob_WorldX(A0)			; posizione mondo X
 	MOVE.W	(A1)+,bob_WorldY(A0)			; posizione mondo Y
 	MOVE.W	(A1)+,bob_Direzione(A0)
+	MOVE.W	#BANDA_DA_DIREZIONE,bob_Banda(A0)	; il nemico non la cambia mai
 	MOVE.W	(A1)+,bob_Active(A0)
 	MOVE.W	(A1)+,bob_AI(A0)
 	MOVE.W	(A1)+,bob_PF(A0)				; punti ferita iniziali
@@ -94,11 +104,14 @@ InitEnemies:
 	MOVE.W	#0,bob_IsMoving(A0)
 	MOVE.L	#NEMICO,bob_Gfx(A0)				; spritesheet del nemico
 	MOVE.L	#NEMICO_MASK,bob_Mask(A0)		; maschera per-frame del nemico
-	MOVE.W	#BOB_W,bob_Larghezza(A0)
-	MOVE.W	#BOB_H,bob_Altezza(A0)
-	; geometria dello sheet: il nemico ha lo STESSO layout dell'omino
-	MOVE.W	#OMINO_FRAMES,bob_Frames(A0)
-	MOVE.W	#OMINO_DIR,bob_Bande(A0)
+	MOVE.W	#NEMICO_W,bob_Larghezza(A0)
+	MOVE.W	#NEMICO_H,bob_Altezza(A0)
+	MOVE.W	#NEMICO_COLL_W,bob_CollW(A0)
+	MOVE.W	#NEMICO_COLL_H,bob_CollH(A0)
+	; Il nemico ha lo stesso LAYOUT dell'omino (fotogrammi e bande) ma non la
+	; stessa TAGLIA: dal 15 novembre il player e' alto tre tile e lui due.
+	MOVE.W	#NEMICO_FRAMES,bob_Frames(A0)
+	MOVE.W	#NEMICO_BANDE,bob_Bande(A0)
 	MOVE.W	#ANIM_DELAY,bob_AnimDelay(A0)
 	; bob_X, bob_Y verranno calcolati al rendering da World - Camera
 
@@ -123,6 +136,12 @@ InitPietra:
 	MOVE.L	#PIETRA_MASK,bob_Mask(A0)	; maschera costruita da BuildBobMasks
 	MOVE.W	#PIETRA_W,bob_Larghezza(A0)
 	MOVE.W	#PIETRA_H,bob_Altezza(A0)
+	; La pietra non passa da IsBoxBlocked - sonda la tile sotto il proprio
+	; centro - ma il box si riempie lo stesso: un campo a zero in una struct
+	; e' una trappola per il giorno in cui qualcuno la fa collidere davvero.
+	; Box = arte, che e' il valore di riposo giusto.
+	MOVE.W	#PIETRA_W,bob_CollW(A0)
+	MOVE.W	#PIETRA_H,bob_CollH(A0)
 	; geometria dello sheet: e' QUESTO che permette di riusare DisegnaBOB.
 	; Derivati a runtime: blitW 2, slot 4, pitch 32, piano 512 = PIETRA_PLANE_SIZE
 	MOVE.W	#PIETRA_FRAMES,bob_Frames(A0)
@@ -141,6 +160,7 @@ InitPietra:
 	MOVE.W	#0,bob_FracY(A0)
 	; stato di animazione: la pietra ruota sempre mentre vola
 	MOVE.W	#0,bob_Direzione(A0)		; resta 0: lo sheet ha una banda sola
+	MOVE.W	#BANDA_DA_DIREZIONE,bob_Banda(A0)	; e con una banda sola la maschera e' 0
 	MOVE.W	#0,bob_AnimFrame(A0)
 	MOVE.W	#0,bob_FrameCont(A0)
 	MOVE.W	#1,bob_IsMoving(A0)			; 1 = DisegnaBOB fa avanzare i frame
@@ -163,21 +183,43 @@ InitPietra:
 *                     D2.l = byte di UN bitplane di QUESTO sheet.
 *   La dimensione del piano era la EQU globale PLANE_SIZE, cioe' quella
 *   dell'omino: andava bene finche' tutti gli sheet erano fatti uguali. La
-*   pietra ha un piano da PIETRA_PLANE_SIZE byte, quindi ora e' un parametro.
+*   pietra ha un piano da PIETRA_PLANE_SIZE byte, quindi e' un parametro - e
+*   dal 15 novembre lo e' anche fra omino e nemico, che hanno altezze diverse.
 BuildBobMasks:
 	MOVEM.L	D2/A0-A1,-(SP)
-	LEA		OMINO,A1
-	LEA		OMINO_MASK,A0
-	MOVE.L	#PLANE_SIZE,D2
-	BSR.S	BuildBobMask
+	; SETTE FOGLI, e le chiamate sono BSR.W e non piu' BSR.S: ogni voce e' una
+	; ventina di byte e con sette la prima disterebbe oltre 120 dal bersaglio,
+	; cioe' a un soffio dai 127 di un salto corto. Qui si gira una volta al
+	; boot: due byte in piu' per chiamata non li sente nessuno, un
+	; `branch out of range` fra due consegne si'.
+	LEA		OMINO_IDLE,A1
+	LEA		OMINO_IDLE_MASK,A0
+	MOVE.L	#OMINO_IDLE_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
+	LEA		OMINO_CAMM,A1
+	LEA		OMINO_CAMM_MASK,A0
+	MOVE.L	#OMINO_CAMM_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
+	LEA		OMINO_CORSA,A1
+	LEA		OMINO_CORSA_MASK,A0
+	MOVE.L	#OMINO_CORSA_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
+	LEA		OMINO_SALTO,A1
+	LEA		OMINO_SALTO_MASK,A0
+	MOVE.L	#OMINO_SALTO_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
+	LEA		OMINO_LANCIO,A1
+	LEA		OMINO_LANCIO_MASK,A0
+	MOVE.L	#OMINO_LANCIO_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
 	LEA		NEMICO,A1
 	LEA		NEMICO_MASK,A0
-	MOVE.L	#PLANE_SIZE,D2
-	BSR.S	BuildBobMask
+	MOVE.L	#NEMICO_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
 	LEA		PIETRA,A1
 	LEA		PIETRA_MASK,A0
 	MOVE.L	#PIETRA_PLANE_SIZE,D2
-	BSR.S	BuildBobMask
+	BSR.W	BuildBobMask
 	; Il falo' NON e' qui: il suo sheet non esiste su disco, lo costruisce
 	; BuildFaloSheet al boot, e la sua maschera si fa li' subito dopo. Vedi il
 	; commento in quella routine per il perche' l'ordine non e' un dettaglio.

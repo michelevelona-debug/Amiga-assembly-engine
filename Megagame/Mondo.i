@@ -447,12 +447,16 @@ ImpostaBlocco:
 *   perche' un player spinto in alto da un pavimento e' piu' naturale di uno
 *   tirato in basso da un soffitto.
 *   Il passo e' 16 px, la tile: dentro una tile non c'e' niente da cercare.
-*   DISTRUGGE: D1 (e' l'uscita). Salva il resto, **A1 compreso**: IsBoxBlocked
+*   DISTRUGGE: D1 (e' l'uscita). Salva il resto, **A1 e A2 compresi**: A2 lo
+*   imposta questa routine (e' il bob di cui si cerca la quota, cioe' il
+*   player) e IsBoxBlocked
 *   se lo porta via passando da IsTileBlocked, e se non lo salvassi qui la
 *   catena EseguiPassaggio -> AggiornaTransizione direbbe "distrugge nulla"
 *   raccontando una bugia.
 CercaYLibera:
-	MOVEM.L	D0/D2-D4/A1,-(SP)
+	MOVEM.L	D0/D2-D4/A1-A2,-(SP)
+	LEA		Player,A2				; chi cerca la quota e' il player: da qui
+									; IsBoxBlocked prende il box
 	MOVE.W	D1,D3					; D3 = la quota chiesta
 	MOVEQ	#0,D4					; D4 = distanza
 .giro:
@@ -477,7 +481,7 @@ CercaYLibera:
 	BLE.S	.giro
 	MOVE.W	#-1,D1					; nessuna quota libera
 .trovata:
-	MOVEM.L	(SP)+,D0/D2-D4/A1
+	MOVEM.L	(SP)+,D0/D2-D4/A1-A2
 	; LA TST NON E' DECORATIVA. Il chiamante decide con un BMI, cioe' legge il
 	; flag N: sull'uscita POSITIVA ci si arriva da un `BEQ` dopo IsBoxBlocked,
 	; che lascia N a un valore suo, e su quel valore il BMI avrebbe annullato
@@ -505,7 +509,8 @@ CercaYLibera:
 *   DISTRUGGE: D0 (e' l'uscita). Salva il resto, A1 compreso, per la stessa
 *   ragione scritta su CercaYLibera.
 CercaXLibera:
-	MOVEM.L	D1-D4/A1,-(SP)
+	MOVEM.L	D1-D4/A1-A2,-(SP)
+	LEA		Player,A2				; come CercaYLibera: il box e' il suo
 	MOVE.W	D0,D3					; D3 = la colonna chiesta
 	MOVEQ	#0,D4					; D4 = distanza
 .giro:
@@ -530,7 +535,7 @@ CercaXLibera:
 	BLE.S	.giro
 	MOVE.W	#-1,D0					; nessuna colonna libera
 .trovata:
-	MOVEM.L	(SP)+,D1-D4/A1
+	MOVEM.L	(SP)+,D1-D4/A1-A2
 	; La TST come sulla gemella: il chiamante decide con un BMI e l'uscita
 	; positiva arriva da un BEQ dopo IsBoxBlocked, che lascia N a un valore suo.
 	TST.W	D0

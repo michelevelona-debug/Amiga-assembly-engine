@@ -75,9 +75,10 @@ def legami(tab):
     """
     import mappe as mappemod
     versi = mappemod.ordine_versi()
-    blocchi = mappemod.leggi_fonte()
-    guai = mappemod.controlla(blocchi, versi,
-                              tab['MAPPA_COLS'], tab['MAPPA_ROWS'])
+    fogli, blocchi = mappemod.leggi_fonte()
+    guai = mappemod.controlla(fogli, blocchi, versi,
+                              tab['MAPPA_COLS'], tab['MAPPA_ROWS'],
+                              tab['FOGLIO_TILE_N'] * tab['FOGLIO_TILE_BYTE'])
     if guai:
         print('la griglia non e\' coerente: py tools\\mappe.py lo dice in '
               'dettaglio. Qui mi fermo, perche' + "'" + ' controllare la '
@@ -245,9 +246,11 @@ def _cerca(voluto, massimo, libero):
 def main():
     tab = valori.leggi()
     cols, righe = tab['MAPPA_COLS'], tab['MAPPA_ROWS']
-    # Il box in TILE: si deriva dalle EQU, non si scrive 2.
-    boxc = tab['BOB_COLL_W'] // 16
-    boxr = tab['BOB_COLL_H'] // 16
+    # Il box in TILE: si deriva dalle EQU, non si scrive 2. E' il box del
+    # PLAYER, perche' e' lui che attraversa le porte: dal 15 novembre 2026 non
+    # e' piu' lo stesso del nemico, quindi il nome dice di chi e'.
+    boxc = tab['OMINO_COLL_W'] // 16
+    boxr = tab['OMINO_COLL_H'] // 16
     versi, nomi, link = legami(tab)
     # UNA TABELLA PER MAPPA, perche' una mappa sta su un foglio: la stessa tile
     # e' un disegno diverso su fogli diversi, quindi una solidita' diversa.

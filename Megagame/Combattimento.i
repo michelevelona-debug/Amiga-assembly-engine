@@ -316,31 +316,42 @@ Combattimento:
 
 .check_collision:
 	; Sovrapposizione player-nemico, AABB sulle coordinate mondo.
-	; La soglia DISCENDE dalla dimensione del bob e non e' scritta a mano:
-	; due riquadri larghi BOB_COLL_W si toccano quando la distanza fra gli
-	; angoli e' BOB_COLL_W esatti, e si sovrappongono quando e' meno. Il +1
-	; serve a far scattare anche il contatto tangente, che e' il caso in cui a
-	; schermo i due si sfiorano.
+	; LE SOGLIE DISCENDONO dalle dimensioni dei bob e non sono scritte a mano.
+	; Dal 15 novembre 2026 i due box non sono piu' uguali - il player e' alto
+	; tre tile e il nemico due - e il valore assoluto che c'era qui non vale
+	; piu': |dy| < H presuppone due riquadri della STESSA altezza. Il test
+	; giusto e' a DUE LATI, uno per estremo, e costa una NEG in meno:
+	;   si sovrappongono  <=>  -H(nemico) <= (Yn - Yp) <= H(player)
+	; Gli estremi inclusi sono il contatto tangente, cioe' il caso in cui a
+	; schermo i due si sfiorano: e' voluto, come prima.
 	; QUI C'ERA UN 17 SCRITTO A MANO, giusto quando i bob erano 16x16 e mai
 	; aggiornato quando l'arte e' passata a 32x32: chiedeva che i due fossero
 	; sovrapposti per meta', cioe' molto piu' che "in contatto". E' il motivo
 	; per cui la vita non scendeva quasi mai. IsOverlapEnemies, che il numero
 	; lo derivava gia', non aveva il problema.
+	; A0 = il nemico, A1 = il player.
+	; I due box si leggono dalle due struct: A0 e A1 ce li hanno addosso, e
+	; sono la verita' a runtime. Le EQU *_COLL_* restano la sorgente da cui
+	; le Init li riempiono, ma qui nominarle vorrebbe dire presupporre CHI
+	; sono A0 e A1 - e la stessa domanda, dieci righe piu' su, il proiettile
+	; se la fa gia' leggendo la struct.
 	MOVE.W	bob_WorldX(A0),D1
-	SUB.W	bob_WorldX(A1),D1
-	BPL.S	.absx_ok
-	NEG.W	D1
-.absx_ok:
-	CMP.W	#BOB_COLL_W+1,D1
-	BGE.W	.next						; no overlap X
+	SUB.W	bob_WorldX(A1),D1			; D1 = Xnemico - Xplayer
+	MOVE.W	bob_CollW(A0),D3
+	NEG.W	D3
+	CMP.W	D3,D1
+	BLT.W	.next						; nemico tutto a sinistra
+	CMP.W	bob_CollW(A1),D1
+	BGT.W	.next						; nemico tutto a destra
 
 	MOVE.W	bob_WorldY(A0),D1
-	SUB.W	bob_WorldY(A1),D1
-	BPL.S	.absy_ok
-	NEG.W	D1
-.absy_ok:
-	CMP.W	#BOB_COLL_H+1,D1
-	BGE.W	.next						; no overlap Y
+	SUB.W	bob_WorldY(A1),D1			; D1 = Ynemico - Yplayer
+	MOVE.W	bob_CollH(A0),D3
+	NEG.W	D3
+	CMP.W	D3,D1
+	BLT.W	.next						; nemico tutto sopra
+	CMP.W	bob_CollH(A1),D1
+	BGT.W	.next						; nemico tutto sotto
 
 	; --- COLLISIONE GEOMETRICA! ---
 	; Il contatto fa male a TUTTI E DUE, e non dipende da dove uno sta

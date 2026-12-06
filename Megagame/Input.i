@@ -9,6 +9,7 @@ LeggiJoystick:
 	MOVE.W	#0,ScrllX	; inizializzo lo spostamento orizzontale
 	MOVE.W	#0,ScrllY	; inizializzo lo spostamento verticale
 	MOVE.W	#0,UpNow	; azzero lo stato del tasto salto per questo frame
+	MOVE.W	#0,DownNow	; e quello del tasto giu', che sceglie l'idle frontale
 
 	IFNE	PROFILING
 ; --- scroll automatico (tasto 6): carico IDENTICO a ogni prova ---------------
@@ -56,6 +57,7 @@ AUTOSCROLL_BIT		EQU		8
 .NOALTO:
 	BTST	#0,D3		; testiamo se va in basso
 	BEQ.S	.ENDJOYST	; se no, finito
+	MOVE.W	#1,DownNow	; giu' = idle rivolto allo schermo (platform)
 	ADDQ.W	#1,ScrllY	; giu' = +1 (usato in 8-direzioni)
 .ENDJOYST:
 ;--- POLLING TASTIERA --------------------------------------
@@ -73,6 +75,7 @@ AUTOSCROLL_BIT		EQU		8
 .no_kup:
 	TST.b	arrow_dn
 	BEQ.s	.no_kdn
+	MOVE.W	#1,DownNow	; freccia giu' = idle rivolto allo schermo (platform)
 	ADDQ.W	#1,ScrllY	; giu' = +1 (8-direzioni)
 .no_kdn:
 
@@ -106,20 +109,15 @@ AUTOSCROLL_BIT		EQU		8
 	MOVE.w	ScrllY,D0
 	MOVE.w	ScrllX,D1
 
-	; bob_IsMoving vuole 1 oppure 0, NON "un valore diverso da zero".
-	; Da quando ANIM_ESTERNA (-1) e' la terza posizione, un valore NEGATIVO
-	; vuol dire "il fotogramma lo decide qualcun altro, non toccarlo".
-	; ScrllX e ScrllY valgono -1, 0 o +1, cioe' $FFFF, 0 o 1: il vecchio
-	; MOVE+OR scriveva $FFFF appena una delle due era -1, e l'animazione si
-	; inchiodava in TUTTE le direzioni con una componente negativa - N, NE,
-	; NW, W, SW. Restavano vive solo E, SE e S.
-	; Qui si normalizza: qualcosa di diverso da zero -> 1.
-	MOVE.W	D0,D2
-	OR.W	D1,D2
-	BEQ.S	.imFermo
-	MOVEQ	#1,D2
-.imFermo:
-	MOVE.W	D2,bob_IsMoving(A0)
+	; QUI SI SCRIVEVA bob_IsMoving, normalizzato a 0 o 1 da ScrllX/ScrllY.
+	; Non si scrive piu': dal 6 dicembre 2026 quel campo lo possiede la POSA, e
+	; lo scrive ApplicaPosa leggendo posa_Modo. Con due scrittori vinceva
+	; l'ultimo per ordine di chiamata, che e' il genere di dipendenza che non
+	; si vede leggendo una routine sola. Il motivo per cui la normalizzazione
+	; esisteva resta valido e vale la pena ricordarlo: ScrllX e ScrllY valgono
+	; $FFFF, 0 o 1, e un MOVE+OR scriveva $FFFF appena una era -1, cioe' un
+	; NEGATIVO, che per DisegnaBOB vuol dire ANIM_ESTERNA e inchiodava
+	; l'animazione in tutte le direzioni con una componente negativa.
 
 	ADDQ.w	#1,D0			; d0 = ScrllY+1 (0..2)
 	MULU.w	#3,D0			; d0 = (ScrllY+1)*3 (0,3,6)
@@ -136,8 +134,83 @@ AUTOSCROLL_BIT		EQU		8
 	MOVE.w	D0,bob_Direzione(A0)
 .no_dir_update:
 
-	MOVE.W	ScrllX,IntentX
+	; ===================== LA RAMPA DEL PASSO =====================
+	; Due velocita': si parte a PASSO_LENTO e dopo RAMPA_QUADRI quadri di
+	; movimento CONTINUO nello stesso verso si passa a PASSO_VELOCE.
+	; QUESTO E' IL PUNTO GIUSTO e non e' per comodita': qui ScrllX e' definitivo
+	; (lo azzerano le righe in testa a questa routine e lo scrivono tastiera e
+	; joystick qui sopra; dopo di qui, fino a RettangoloScrollNelCentro, nessuno
+	; lo tocca piu'), e la direzione del bob e' GIA' stata decisa poche righe
+	; sopra, che e' obbligatorio: DirLookupTable si indicizza con ScrllX in
+	; -1/0/+1 e da qui in giu' ScrllX vale anche +-2.
+	;
+	; LE TRE COSE CHE AZZERANO LA RAMPA, e nessuna costa un fronte da ricordare:
+	;   fermarsi   -> ScrllX = 0
+	;   girarsi    -> verso diverso da bob_RampaDir
+	;   atterrare  -> in aria bob_RampaDir va a 0, e 0 e' diverso da qualunque
+	;                 verso, quindi il primo quadro a terra cade da se' nel ramo
+	;                 "girato". NON c'e' un rilevatore di atterraggio qui: il
+	;                 fronte di bob_Grounded esiste gia' nel progetto
+	;                 (bob_GroundedPrev, lo consuma SuonoPassi) e scriverne un
+	;                 secondo vorrebbe dire tenerne in pari due.
+	;
+	; IN ARIA IL CONTATORE SI CONGELA, e non e' una dimenticanza: e' la
+	; fotografia allo stacco. Un contatore fermo da' un passo fermo, quindi un
+	; salto lungo come la corsa con cui e' partito, senza un terzo campo da
+	; mantenere. Girarsi a mezz'aria non rallenta: in volo comanda lo stacco.
+	;
+	; IN 8 DIREZIONI (GravityOn=0) bob_Grounded resta 0, quindi la rampa resta
+	; inerte e il passo resta PASSO_LENTO = il passo di sempre. E' voluto: li'
+	; IntentY e' in lockstep con ScrllY, e scalare solo la X storcerebbe le
+	; diagonali. La modalita' di prova continua a muoversi come prima.
+	MOVE.W	ScrllX,D0				; verso richiesto: -1, 0, +1
+	MOVE.W	bob_RampaCont(A0),D1	; la rampa come sta adesso
+	TST.W	bob_Grounded(A0)
+	BEQ.S	.rampaInAria
+	TST.W	D0
+	BEQ.S	.rampaAzzera			; fermo
+	CMP.W	bob_RampaDir(A0),D0
+	BNE.S	.rampaAzzera			; girato (o primo quadro dopo l'atterraggio)
+	CMP.W	#RAMPA_QUADRI,D1
+	BGE.S	.rampaPronta			; matura: non si conta all'infinito
+	ADDQ.W	#1,D1
+	MOVE.W	D1,bob_RampaCont(A0)
+	BRA.S	.rampaPronta
+.rampaInAria:
+	MOVE.W	#0,bob_RampaDir(A0)		; il contatore NO: resta quello dello stacco
+	BRA.S	.rampaPronta
+.rampaAzzera:
+	MOVEQ	#0,D1
+	MOVE.W	D1,bob_RampaCont(A0)
+	MOVE.W	D0,bob_RampaDir(A0)
+.rampaPronta:
+	; D1 = la rampa di questo quadro su OGNI percorso. Il passo ne discende e
+	; finisce in bob_Speed: da li' in poi "quanti px sposta questo bob in un
+	; quadro" si legge in un posto solo, player e nemici allo stesso modo.
+	MOVE.W	#PASSO_LENTO,D2
+	CMP.W	#RAMPA_QUADRI,D1
+	BLT.S	.passoScelto
+	MOVE.W	#PASSO_VELOCE,D2
+.passoScelto:
+	MOVE.W	D2,bob_Speed(A0)
+
+	; ScrllX porta il verso E il passo, perche' e' due numeri in uno: lo
+	; spostamento del PLAYER (via IntentX) e quello della CAMERA (lo legge
+	; ControllaBordi). Devono essere lo stesso valore: se la camera scorresse
+	; di 1 e il player di 2, il player uscirebbe dal centro e lo scroll non lo
+	; riprenderebbe piu'.
+	MULS.W	D2,D0					; verso * passo
+	MOVE.W	D0,ScrllX
+	MOVE.W	D0,IntentX
 	MOVE.W	ScrllY,IntentY	; 8-direzioni: lockstep. In platform ScrllY=0 qui e IntentY lo sovrascrive la fisica.
+
+	; LA POSA NON SI SCEGLIE PIU' QUI, e non e' un trasloco di comodo: per
+	; decidere fra idle, cammino, corsa, salto e lancio servono bob_Grounded e
+	; bob_VelY AGGIORNATI e bob_Cooldown appena decrementato, e a questo punto
+	; del quadro sono ancora quelli di ieri - la fisica gira alla riga 286 di
+	; Gioco.s e Proiettile alla 344. Con i valori vecchi il primo quadro di
+	; salto mostrerebbe la caduta. La sceglie ScegliPosaPlayer, chiamata dopo
+	; Proiettile; qui resta solo l'input, che e' il mestiere di questa routine.
 
 	MOVEM.l (SP)+,D0-D3/A0-A1
 	RTS
@@ -288,6 +361,10 @@ ProcessaFrecce:
 	clr.w	Player+bob_FracY
 	clr.w	UpPrev
 	clr.w	Player+bob_Grounded
+	clr.w	Player+bob_RampaCont		; si rientra camminando piano, in entrambi
+										; i versi: con la rampa matura e Grounded
+										; a zero, in 8 direzioni si andrebbe a
+										; PASSO_VELOCE con le diagonali storte.
 .g_release:
 	move.b	D1,GravKeyPrev
 

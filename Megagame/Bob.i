@@ -2,6 +2,50 @@
 ; Incluso da Gioco.s: contiene solo codice/dati, la SECTION la dichiara Gioco.s.
 
 
+* ApplicaPosa
+*   Lega al bob il foglio di una posa, con tutta la sua geometria.
+*   INPUT:  A0 = il bob, D0.w = indice di posa (POSA_*)
+*   OUTPUT: i cinque campi del foglio scritti nel bob
+*   DISTRUGGE: nulla - e qui la frase e' un contratto, non una rassicurazione:
+*              il MOVEM e' PRIMA di qualunque cosa tocchi D0.
+*
+*   AZZERA IL FOTOGRAMMA SOLO SE LA POSA CAMBIA DAVVERO, e non e' cosmetica:
+*   bob_AnimFrame puo' valere 7 mentre il foglio nuovo ne ha 4. Il wrap in
+*   DisegnaBOB (AND bob_Frames-1) scatta SOLO quando il fotogramma avanza, cioe'
+*   un quadro su posa_Delay: un 7 rimasto li' verrebbe usato com'e' e il blit
+*   leggerebbe oltre la riga del foglio. Azzerarlo a OGNI chiamata e' l'errore
+*   opposto: l'animazione non partirebbe mai. Per questo serve la transizione.
+*
+*   LA TRANSIZIONE SI RICONOSCE DA bob_Gfx e non da un campo in piu': il
+*   puntatore al foglio E' la posa in cui si trova il bob.
+ApplicaPosa:
+	MOVEM.L	D0-D2/A1,-(SP)
+	MULU.W	#POSA_LEN,D0
+	LEA		TabPose,A1
+	ADDA.L	D0,A1
+	; IL MODO SI SCRIVE A OGNI CHIAMATA, non solo al cambio: e' la posa a dire
+	; se il fotogramma lo fa girare DisegnaBOB o lo decide chi la possiede, e
+	; vogliamo che bob_IsMoving abbia un proprietario solo. Prima lo scriveva
+	; anche la normalizzazione in LeggiJoystick, a ogni quadro: due scrittori
+	; dello stesso campo, e il secondo vinceva per caso d'ordine.
+	MOVE.W	posa_Modo(A1),bob_IsMoving(A0)
+	MOVE.L	posa_Gfx(A1),D1			; il foglio che questa posa vuole
+	MOVE.L	bob_Gfx(A0),D2			; quello legato adesso
+	CMP.L	D1,D2
+	BEQ.S	.giaQuesta
+	MOVE.L	D1,bob_Gfx(A0)
+	MOVE.L	posa_Mask(A1),D1
+	MOVE.L	D1,bob_Mask(A0)
+	MOVE.W	posa_Frames(A1),bob_Frames(A0)
+	MOVE.W	posa_Bande(A1),bob_Bande(A0)
+	MOVE.W	posa_Delay(A1),bob_AnimDelay(A0)
+	CLR.W	bob_AnimFrame(A0)
+	CLR.W	bob_FrameCont(A0)
+.giaQuesta:
+	MOVEM.L	(SP)+,D0-D2/A1
+	RTS
+
+
 *			  ROUTINE DI COPIA DELLA PARTE VISIBILE SUI BITPLANE
 * DisegnaBOB - UNICA routine di rendering di un bob
 *   Input: A0 = puntatore alla struct bob_*, con bob_X/bob_Y gia' calcolate
@@ -134,7 +178,15 @@ DisegnaBOB:
 	; fuori dal piano, dentro la maschera e oltre. Con bob_Bande potenza di 2
 	; la maschera vale 0 quando la banda e' unica, quindi la direzione si puo'
 	; usare per altri scopi senza rischi.
+	; LA BANDA LA DICE bob_Banda, e solo se vale BANDA_DA_DIREZIONE (negativo)
+	; la si prende dall'ottante, che e' quello che facevano tutti fino al 6
+	; dicembre 2026 e che continuano a fare nemici, pietra e falo'. Stesso
+	; schema del negativo di bob_IsMoving venti righe piu' su: un campo con un
+	; valore che vuol dire "decide qualcun altro".
+	MOVE.W	bob_Banda(A0),D3
+	BPL.S	.bandaPropria
 	MOVE.W	bob_Direzione(A0),D3
+.bandaPropria:
 	MOVE.W	bob_Bande(A0),D2
 	SUBQ.W	#1,D2					; maschera = bande-1 (0 se banda unica)
 	AND.W	D2,D3
