@@ -160,9 +160,19 @@ GUARDIA_CADUTA_TUNNEL	EQU		1/0
 PASSO_LENTO		EQU		1		; px/quadro appena si comincia a camminare
 PASSO_VELOCE	EQU		2		; px/quadro dopo che la rampa e' matura
 ; Quanti quadri di movimento CONTINUO servono per passare al passo veloce.
-; A passo lento sono anche i PIXEL percorsi, quindi 16 vuol dire "dopo una
-; tile di cammino". E' la taratura: si cambia questo numero e basta.
-RAMPA_QUADRI	EQU		16
+; A passo lento sono anche i PIXEL percorsi, quindi dice anche quante tile di
+; cammino. E' la taratura: si cambia questo numero e basta.
+;
+; RADDOPPIATO IL 13 DICEMBRE 2026, da 16 a 32. Il motivo e' l'arte nuova: con
+; 16 la corsa partiva prima che una falcata finisse, perche' il ciclo del
+; cammino e' OMINO_CAMM_FRAMES*CAMM_DELAY = 8*3 = 24 quadri e 16 ne sono due
+; terzi. Adesso sono 32, cioe' una falcata e un terzo, e due tile di cammino
+; invece di una.
+; IL NUMERO NON SI DERIVA DAL CICLO, e non e' una dimenticanza: e' taratura di
+; come si sente il comando, non geometria dell'animazione, e legarlo a
+; CAMM_DELAY vorrebbe dire che ritoccare la velocita' del disegno cambia anche
+; quando parte la corsa. Il conto con 24 sta qui sopra per chi deve rifarlo.
+RAMPA_QUADRI	EQU		32
 ; IL PASSO DEVE DIVIDERE 16, come CAM_STEP_Y. ControllaBordi fa
 ; PixelOffX += ScrllX e poi UNA sola sottrazione di 16: con un passo che non
 ; divide 16 l'offset non torna mai a zero sul confine della tile.
@@ -233,24 +243,242 @@ ANIM_DELAY			EQU 	3
 IDLE_DELAY			EQU		12
 CAMM_DELAY			EQU		ANIM_DELAY	; il cammino tiene il passo di sempre
 CORSA_DELAY			EQU		2			; la corsa gira piu' in fretta del cammino
-SALTO_DELAY			EQU		2			; stacco e atterraggio: quadri per fotogramma
-LANCIO_DELAY		EQU		2			; 4 fotogrammi in 8 quadri, poi tiene l'ultimo
+; ---- LA FRENATA: mollando il tasto a tutta velocita' non ci si ferma secco ----
+; STA QUI E NON ACCANTO A RAMPA_QUADRI, dove sarebbe il suo posto, perche'
+; Devpac risolve le EQU a una passata e CAMM_DELAY e' definita qui sopra:
+; piu' in alto il prodotto non si calcolerebbe. Stessa ragione per cui la
+; guardia del lancio sta sotto BULLET_COOLDOWNC.
+; Dura UN GIRO DI CAMMINATA, e il numero si DERIVA invece di scriverlo: il
+; ciclo del cammino e' OMINO_CAMM_FRAMES*CAMM_DELAY quadri, e a passo lento i
+; quadri sono anche i pixel, quindi sono anche 24 px di scivolata. Il giorno
+; che il cammino cambia fotogrammi o passo, la frenata segue.
+FRENATA_QUADRI	EQU		OMINO_CAMM_FRAMES*CAMM_DELAY
+; SI FRENA SOLO DOPO LA CORSA, cioe' con la rampa matura: chi camminava si
+; ferma secco, se no non ci si piazza piu' su una piattaforma.
+; COME E' TENUTO LO STATO, e perche' non c'e' un campo nuovo: bob_RampaCont
+; NEGATIVO vuol dire "sta frenando", e il valore assoluto sono i quadri che
+; mancano. Il segno basta a distinguere i due versi del contatore, e la scelta
+; del passo non cambia di una riga, perche' un numero negativo e' comunque
+; minore di RAMPA_QUADRI e quindi da' PASSO_LENTO.
+; Riprendendo a correre si riparte dalla frenata e non da zero: al contatore si
+; somma RAMPA_QUADRI, quindi si perde tanta rampa quanta se n'e' spesa a
+; frenare. Perche' quella somma non vada sotto zero la frenata non puo' essere
+; piu' lunga della rampa.
+	IFGT	FRENATA_QUADRI-RAMPA_QUADRI
+ERRORE_FRENATA_PIU_LUNGA_DELLA_RAMPA	EQU		1/0
+	ENDC
+	IFLE	FRENATA_QUADRI
+ERRORE_FRENATA_NULLA					EQU		1/0
+	ENDC
+; IL PASSO DELL'ANIMAZIONE SI DERIVA dalla durata della frenata: i fotogrammi
+; del foglio devono coprirla tutta, ne' di piu' ne' di meno. Scriverlo a mano
+; vorrebbe dire che cambiando FRENATA_QUADRI - che a sua volta si deriva dal
+; ciclo del cammino - l'animazione finirebbe prima o resterebbe a meta'.
+FRENATA_DELAY	EQU		FRENATA_QUADRI/OMINO_FRENATA_FRAMES
+; La divisione dev'essere ESATTA: se avanzasse un resto, gli ultimi quadri di
+; scivolata resterebbero sull'ultimo fotogramma e il gesto finirebbe prima
+; della frenata. Oggi 24/4 = 6.
+	IFNE	FRENATA_QUADRI-FRENATA_DELAY*OMINO_FRENATA_FRAMES
+ERRORE_FRENATA_NON_DIVISIBILE			EQU		1/0
+	ENDC
+	IFLE	FRENATA_DELAY
+ERRORE_FRENATA_DELAY_NULLO				EQU		1/0
+	ENDC
+; ---- IL GIRO: cambiare verso non e' piu' un ribaltamento istantaneo ----
+; OMINO_GIRO_FRAMES fotogrammi a GIRO_DELAY quadri l'uno, e per tutta la loro
+; durata IL PLAYER STA FERMO - lo fa il blocco in fondo a LeggiJoystick, lo
+; stesso che inchioda l'atterraggio della caduta. Se scivolasse mentre e'
+; ancora di profilo pattinerebbe, che e' esattamente il difetto che la frenata
+; ha appena tolto.
+; DUE QUADRI E NON TRE, e la ragione e' che questo e' costo di reattivita'
+; puro: sono quadri in cui il comando non risponde. 4*2 = 8 quadri, 0,16 s;
+; dopo la corsa il conto diventa FRENATA_QUADRI di scivolata piu' 8 di giro.
+; A tre quadri l'animazione si legge meglio, ma un quarto di secondo fermi
+; mentre scappi da un nemico si sente. E' la prima manopola da toccare se il
+; comando risultasse molle.
+GIRO_DELAY			EQU		2
+	IFLE	GIRO_DELAY
+ERRORE_GIRO_DELAY_NULLO					EQU		1/0
+	ENDC
+; IL SALTO HA TRE PASSI, UNO PER GRUPPO, e non e' un vezzo: con un passo solo
+; o lo stacco e' lento o il volo e' frenetico. Con l'arte vera si e' visto:
+; a passo 2 i sette fotogrammi di volo giravano quasi TRE volte dentro un
+; salto. I tre gruppi non sono un ciclo, sono una progressione - esteso in
+; salita, raccolto all'apice, disteso in discesa - e vanno percorsi UNA volta
+; sola, sincronizzati con l'arco. Lo scrive AvanzaSalto in bob_AnimDelay a
+; ogni quadro, come fa AvanzaArmatura per le sue due meta'.
+SALTO_DELAY_STACCO	EQU		3			; 3 fotogrammi: finisce al 39% della salita
+SALTO_DELAY_VOLO	EQU		6			; 7 fotogrammi: coprono l'arco senza ripartire
+SALTO_DELAY_ATTER	EQU		3			; 3 fotogrammi: l'atterraggio resta svelto
+	IFLT	SALTO_DELAY_VOLO-SALTO_DELAY_STACCO
+ERRORE_VOLO_PIU_SVELTO_DELLO_STACCO		EQU		1/0
+	ENDC
+; ---- IL LANCIO: otto fotogrammi, poi tiene l'ultimo fino al cooldown ----
+; TRE PASSI, UNO PER FASE, come il salto e per lo stesso motivo: con un passo
+; solo o la carica e' frettolosa o il finale e' interminabile. I fotogrammi
+; vengono dalle fasi del diagramma biomeccanico e si raggruppano cosi':
+;   0..3   carica   wind-up, early cocking, late cocking, massima rotazione
+;   4..5   scatto   accelerazione e rilascio, il tratto breve e brutale
+;   6..7   finale   decelerazione e follow through, il peso che si ferma
+; PERCHE' NON BASTAVANO DUE QUADRI UGUALI PER TUTTI: non e' la fluidita' che
+; mancava, e' il tempo. Fra un fotogramma e il successivo cambiano in media 109
+; px di disegno, e fra accelerazione e rilascio 304 su ~450 accesi: a due quadri
+; l'uno il gesto passa come un lampo. I fotogrammi del salto da cui viene l'arte
+; sono momenti distanti, non intermedi, e aggiungerne altri non li avvicina -
+; quello che li rende leggibili e' lasciarli in piedi piu' a lungo.
+; Lo scrive AvanzaLancio in bob_AnimDelay a ogni quadro, come fa AvanzaSalto.
+LANCIO_DA_SCATTO	EQU		4
+LANCIO_DA_FINALE	EQU		6
+LANCIO_DELAY_CARICA	EQU		3		; 4 fotogrammi: 12 quadri, il tiro si carica
+LANCIO_DELAY_SCATTO	EQU		2		; 2 fotogrammi: 4 quadri, svelto ma non un lampo
+LANCIO_DELAY_FINALE	EQU		3		; 2 fotogrammi: il peso si ferma, non si inchioda
+; LA DURATA SI DERIVA, non si ricopia: la vuole la guardia del cooldown, che
+; sta in fondo a questo file perche' qui BULLET_COOLDOWNC non esiste ancora.
+; Conta anche il passo dell'ULTIMO fotogramma, che in realta' viene tenuto e non
+; scorre: e' il margine che rende la guardia un po' larga invece che un po'
+; stretta, ed era gia' cosi' quando il passo era uno solo.
+LANCIO_QUADRI		EQU		LANCIO_DA_SCATTO*LANCIO_DELAY_CARICA+(LANCIO_DA_FINALE-LANCIO_DA_SCATTO)*LANCIO_DELAY_SCATTO+(OMINO_LANCIO_FRAMES-LANCIO_DA_FINALE)*LANCIO_DELAY_FINALE
+	IFGT	LANCIO_DA_SCATTO-LANCIO_DA_FINALE
+ERRORE_LANCIO_FASI_FUORI_ORDINE				EQU		1/0
+	ENDC
+	IFGE	LANCIO_DA_FINALE-OMINO_LANCIO_FRAMES
+ERRORE_LANCIO_FINALE_OLTRE_I_FOTOGRAMMI		EQU		1/0
+	ENDC
+	IFLE	LANCIO_DELAY_SCATTO
+ERRORE_LANCIO_DELAY_SCATTO_NULLO			EQU		1/0
+	ENDC
+	IFLT	LANCIO_DELAY_CARICA-LANCIO_DELAY_SCATTO
+ERRORE_SCATTO_PIU_LENTO_DELLA_CARICA		EQU		1/0
+	ENDC
+; IL PASSO DEL LANCIO. Chi tira una pietra sposta il peso in avanti, e si vede:
+; per questi fotogrammi il player avanza di LANCIO_PASSO px per quadro nel
+; verso in cui guarda, anche senza che il giocatore prema niente. Lo fa il
+; blocco in fondo a LeggiJoystick, lo stesso che inchioda il giro e
+; l'atterraggio - li' mette la velocita' a zero, qui la mette a uno.
+; DAL 2 AL 5, cioe' dalla fine della carica al rilascio: sono le quattro fasi in
+; cui il peso passa davvero sulla gamba avanti. Con i tre passi di fase la
+; finestra dura 2*LANCIO_DELAY_CARICA + 2*LANCIO_DELAY_SCATTO = 10 quadri, e a
+; un px per quadro sono 10 px: due in piu' degli 8 di quando il passo era unico,
+; perche' adesso la carica e' piu' lenta. Se mai desse fastidio, il posto dove
+; sistemarlo e' qui, stringendo la finestra, non la' allungando il passo.
+; GLI ULTIMI DUE NON AVANZANO, ed e' il punto: il 7 si TIENE fino alla fine del
+; cooldown, e facendolo avanzare il player scivolerebbe per tutti i quadri che
+; restano.
+LANCIO_PASSO_DA		EQU		2
+LANCIO_PASSO_A		EQU		5
+LANCIO_PASSO		EQU		PASSO_LENTO
+	IFGT	LANCIO_PASSO_DA-LANCIO_PASSO_A
+ERRORE_LANCIO_PASSO_ALL_INDIETRO		EQU		1/0
+	ENDC
+	IFGE	LANCIO_PASSO_A-OMINO_LANCIO_FRAMES
+ERRORE_LANCIO_PASSO_OLTRE_I_FOTOGRAMMI	EQU		1/0
+	ENDC
+; L'ARMATURA DIVIDE I SUOI OTTO FOTOGRAMMI IN DUE META': i primi sono
+; l'armatura ferma che si tiene su, gli altri i propulsori che spingono. E'
+; gratis in byte - un foglio solo invece di due - e costa meta' dei fotogrammi
+; di volo, che per dei propulsori bastano: non e' un ciclo di camminata.
+;
+; **NON SI PUO' FARE COL WRAP AUTOMATICO**, e il motivo e' che `bob_Frames` fa
+; DUE mestieri dentro DisegnaBOB: il passo di riga del foglio (fotogrammi per
+; slot) e la maschera del wrap. Dargli 4 su un foglio largo 8 dimezzerebbe anche
+; il passo e tutte le bande cadrebbero sbagliate; e il wrap `AND (frames-1)`
+; riparte sempre da 0, quindi non sa ciclare 4..7. Percio' questa posa e'
+; ANIM_ESTERNA e il fotogramma lo guida AvanzaArmatura, come il salto e il
+; lancio. Ed e' anche il motivo per cui qui la potenza di 2 non serve piu': il
+; giorno che i fotogrammi di volo tornano otto, 4+8 = 12 va benissimo.
+ARMA_N_FERMO		EQU		4			; fotogrammi dell'armatura che sta su
+ARMA_N_VOLO			EQU		4			; fotogrammi dei propulsori
+ARMA_DA_VOLO		EQU		ARMA_N_FERMO	; DERIVATO: dove comincia la seconda meta'
+	IFNE	OMINO_ARMA_FRAMES-(ARMA_N_FERMO+ARMA_N_VOLO)
+ERRORE_ARMA_META_NON_TORNANO	EQU		1/0
+	ENDC
+; Due passi, uno per meta': con ANIM_ESTERNA il tempo e' nostro, quindi il
+; fermo puo' respirare piu' piano di quanto spingano i propulsori. Con la posa
+; a ciclo automatico sarebbero stati per forza lo stesso numero.
+ARMA_DELAY_VOLO		EQU		3			; i propulsori, svelti
+ARMA_DELAY_FERMO	EQU		8			; l'armatura che si tiene su, piu' calma
+	IFLT	ARMA_DELAY_FERMO-ARMA_DELAY_VOLO
+ERRORE_ARMA_FERMO_PIU_SVELTO_DEL_VOLO	EQU		1/0
+	ENDC
 	IFGE	CORSA_DELAY-CAMM_DELAY
 ERRORE_CORSA_NON_PIU_VELOCE_DEL_CAMMINO		EQU		1/0
 	ENDC
-; LA DIVISIONE DEI DODICI FOTOGRAMMI DEL SALTO. Lo stacco scorre una volta in
+; LA DIVISIONE DEI TREDICI FOTOGRAMMI DEL SALTO. Lo stacco scorre una volta in
 ; salita, il volo e' un ciclo che gira finche' si e' per aria, l'atterraggio
 ; scorre una volta al contatto e poi tiene l'ultimo fotogramma finche' la posa
 ; non viene lasciata. I due indici di partenza si DERIVANO dalle lunghezze: il
 ; giorno che si sposta un fotogramma da un gruppo all'altro si cambia un numero
 ; solo, non tre.
 SALTO_N_STACCO		EQU		3
-SALTO_N_VOLO		EQU		6
+SALTO_N_VOLO		EQU		7
 SALTO_N_ATTER		EQU		3
 SALTO_DA_VOLO		EQU		SALTO_N_STACCO
 SALTO_DA_ATTER		EQU		SALTO_N_STACCO+SALTO_N_VOLO
 	IFNE	OMINO_SALTO_FRAMES-(SALTO_N_STACCO+SALTO_N_VOLO+SALTO_N_ATTER)
 ERRORE_SALTO_GRUPPI_NON_TORNANO		EQU		1/0
+	ENDC
+; QUANTO DURA UN SALTO, derivato dalla fisica invece che cronometrato: la
+; parabola sale e scende in 2*v0/g quadri. Con GRAVITA_88=80 e JUMP_VEL_88=-1920
+; fa 48, e la simulazione intera ne conta 47: la formula e' per eccesso di un
+; quadro, che e' il verso giusto per una guardia.
+SALTO_QUADRI_ARCO	EQU		2*(-JUMP_VEL_88)/GRAVITA_88
+; LA GUARDIA CHE LEGA L'ARTE ALLA FISICA. Stacco piu' volo devono coprire
+; l'arco: se non lo coprono il volo RIPARTE da capo a mezz'aria, cioe' le gambe
+; si riraccolgono in discesa. Oggi 3*3 + 7*6 = 51 contro 48. Se un giorno si
+; ritocca la gravita' o la spinta del salto, questa si accorge che l'animazione
+; non segue piu'.
+	IFLT	(SALTO_N_STACCO*SALTO_DELAY_STACCO+SALTO_N_VOLO*SALTO_DELAY_VOLO)-SALTO_QUADRI_ARCO
+ERRORE_VOLO_PIU_CORTO_DELL_ARCO		EQU		1/0
+	ENDC
+
+; ---- LA CADUTA HA UN FOGLIO SUO E DUE GRUPPI ----
+; Fino al 13 dicembre chi cadeva da un bordo restava in posa IDLE rivolta allo
+; schermo e toccava terra gia' in piedi. Il primo rimedio e' stato riusare il
+; foglio del salto, e non reggeva: il volo del salto e' un BALZO - corpo
+; raccolto, gambe piegate sotto - e per di piu' CICLA, quindi su una caduta
+; lunga il corpo si riraggomitolava a mezz'aria. Adesso la caduta ha
+; OminoCaduta.raw, che prende dalla stessa GIF solo le pose che scendono dritte
+; e le tre dell'atterraggio.
+;
+; DUE GRUPPI E NESSUN CICLO, che e' la differenza con il salto: la discesa e'
+; una posa sola e la si TIENE finche' si e' per aria - una caduta di cento
+; pixel mostra sempre quella, che e' quello che fa un corpo che cade - e
+; l'atterraggio scorre una volta e tiene l'ultimo.
+CADUTA_N_VOLO		EQU		1			; scende dritto, e basta: un corpo che
+									; cade non sbraccia, e le altre pose di volo
+									; della GIF sono balzi
+CADUTA_N_ATTER		EQU		3			; accovacciato, risale, in piedi
+CADUTA_DA_ATTER		EQU		CADUTA_N_VOLO	; DERIVATO: dove comincia l'atterraggio
+	IFNE	OMINO_CADUTA_FRAMES-(CADUTA_N_VOLO+CADUTA_N_ATTER)
+ERRORE_CADUTA_GRUPPI_NON_TORNANO	EQU		1/0
+	ENDC
+; Un passo solo: i due gruppi sono corti e nessuno dei due deve inseguire un
+; arco, al contrario del salto.
+CADUTA_DELAY		EQU		3
+	IFLE	CADUTA_DELAY
+ERRORE_CADUTA_DELAY_NULLO		EQU		1/0
+	ENDC
+; SOTTO QUESTA VELOCITA' NON E' UNA CADUTA, E' UNO SCALINO. Senza la soglia,
+; scendere da un gradino di due pixel farebbe scattare la posa del salto e poi i
+; dodici quadri dell'atterraggio: l'omino si accovaccerebbe a ogni dislivello
+; del terreno. La soglia si esprime in QUADRI di gravita' perche' quello e' il
+; valore che la posa confronta, ma il numero che conta e' quanto si e' caduti
+; quando scatta, e quello si DERIVA: g*n*(n+1)/2 ottavi di pixel.
+; Con sei quadri sono 6 px, cioe' poco piu' di un terzo di tile. Se camminare
+; sul terriccio dovesse diventare appiccicoso si alza questo numero e basta.
+CADUTA_QUADRI_MIN	EQU		6
+CADUTA_VY_MIN		EQU		GRAVITA_88*CADUTA_QUADRI_MIN
+CADUTA_PX_MIN		EQU		GRAVITA_88*CADUTA_QUADRI_MIN*(CADUTA_QUADRI_MIN+1)/2/256
+	IFGE	CADUTA_VY_MIN-MAX_FALL_88
+ERRORE_SOGLIA_CADUTA_IRRAGGIUNGIBILE	EQU		1/0
+	ENDC
+; Una caduta di una TILE INTERA deve sempre animarsi: se la soglia la
+; scavalcasse, scendere da una piattaforma non mostrerebbe l'atterraggio.
+; Il 16 e' il lato della tile, che in questo sorgente e' scritto a numero
+; dappertutto (ControllaBordi, IsTileBlocked, la camera): non c'e' una EQU da
+; cui derivarlo e inventarne una qui vorrebbe dire darne un secondo nome.
+	IFGE	CADUTA_PX_MIN-16
+ERRORE_SOGLIA_CADUTA_OLTRE_UNA_TILE		EQU		1/0
 	ENDC
 ; Terza posizione di bob_IsMoving: il fotogramma lo decide il proprietario
 ; del bob e DisegnaBOB non lo tocca. Vedi il blocco Animazione in DisegnaBOB.
@@ -269,8 +497,18 @@ ANIM_ESTERNA	EQU		-1
 BANDA_DA_DIREZIONE	EQU		-1
 
 ; ----- Bullet (proiettile sprite hardware) -----
-BULLET_COOLDOWNC	EQU		10			; frame di cooldown tra due spari
-; LA GUARDIA DEL LANCIO STA QUI E NON ACCANTO A LANCIO_DELAY, ed e' lo stesso
+; QUADRI DI COOLDOWN FRA DUE TIRI. Era 10, poi 18, e sale a 24 perche' il
+; lancio ha preso i suoi tre passi di fase: LANCIO_QUADRI vale 22 e la guardia
+; qui sotto vuole che ci stia dentro. Restano due quadri di respiro, come prima.
+; Dove si ferma davvero: i primi sette fotogrammi consumano 19 quadri (3+3+3+3
+; +2+2+3), l'ottavo comincia al 20 e viene TENUTO per i 5 che restano, perche'
+; AvanzaLancio sull'ultimo non scorre piu'.
+; NON SI DERIVA da LANCIO_QUADRI, ed e' la stessa scelta di RAMPA_QUADRI:
+; quanto spesso si puo' tirare e' taratura di gioco, non geometria
+; dell'animazione. Legarli vorrebbe dire che ritoccare la velocita' del disegno
+; cambia il ritmo del combattimento.
+BULLET_COOLDOWNC	EQU		24
+; LA GUARDIA DEL LANCIO STA QUI E NON ACCANTO AI PASSI DI FASE, ed e' lo stesso
 ; motivo per cui il secondo tetto del salto sta accanto a CAM_STEP_Y: Devpac
 ; valuta una IFxx DOVE LA INCONTRA, in una passata sola, e piu' in su
 ; BULLET_COOLDOWNC non esiste ancora. Messa la', l'assemblatore si ferma con
@@ -279,7 +517,7 @@ BULLET_COOLDOWNC	EQU		10			; frame di cooldown tra due spari
 ; cooldown, se no la sequenza viene tagliata a meta'. Non e' stretto - l'ultimo
 ; fotogramma si tiene comunque - ma oltre il cooldown la posa finisce prima di
 ; essere stata mostrata tutta.
-	IFGT	OMINO_LANCIO_FRAMES*LANCIO_DELAY-BULLET_COOLDOWNC
+	IFGT	LANCIO_QUADRI-BULLET_COOLDOWNC
 ERRORE_LANCIO_PIU_LUNGO_DEL_COOLDOWN		EQU		1/0
 	ENDC
 

@@ -4,17 +4,30 @@
 # genera-omino.py - il foglio SEGNAPOSTO del player, a qualunque geometria.
 #
 # USO (dalla cartella Megagame):
-#   py tools\genera-omino.py --tutti           rifa' i cinque fogli del player
-#   py tools\genera-omino.py OminoCammino.raw  uno solo
+#   py tools\genera-omino.py --tutti           rifa' i fogli SENZA arte
+#   py tools\genera-omino.py OminoLancio.raw   uno solo
 #   py tools\genera-omino.py Nemico32.raw      il nemico, che ha ancora gli ottanti
 #   py tools\genera-omino.py --guarda          dice cosa farebbe e non scrive
+#   py tools\genera-omino.py X.raw --forza     rimette il segnaposto SOPRA l'arte
 #
-# LE BANDE NON SONO PIU' GLI OTTANTI, per il player. I cinque fogli delle
-# sequenze hanno le bande DX, SX, GIU (e una libera nell'idle), nell'ordine che
-# dicono le EQU BANDA_* di CostDisplay.i: l'ordine si LEGGE da li', non si
-# ricopia qui, se no il giorno che si scambiano due costanti il foglio esce
-# girato e nessuno lo collega alla modifica. Il nemico tiene gli ottanti e per
-# lui le bande restano DirectionDeltas, come sempre.
+# DAL 13 DICEMBRE 2026 QUESTO SCRIPT NON FA PIU' TUTTO IL PLAYER. Idle,
+# cammino, corsa e salto sono arte vera, fatta da tools\omino-da-gif.py dalle
+# GIF in risorse/grafica/. Qui restano lancio e armatura, che arte non hanno,
+# piu' il nemico. `--tutti` quindi vuol dire "rifa' i miei segnaposto", e i
+# fogli con arte li salta dicendolo. Il controllo guarda il FILE - un
+# segnaposto ha tre tinte, l'arte dieci - non un elenco di nomi da tenere
+# aggiornato a mano: vedi e_mio() in fondo.
+#
+# LE BANDE NON SONO PIU' GLI OTTANTI, per il player a piedi. I cinque fogli di
+# idle, cammino, corsa, salto e lancio hanno le bande DX, SX, GIU (e una libera
+# nell'idle), nell'ordine che dicono le EQU BANDA_* di CostDisplay.i: l'ordine
+# si LEGGE da li', non si ricopia qui, se no il giorno che si scambiano due
+# costanti il foglio esce girato e nessuno lo collega alla modifica.
+# DUE ECCEZIONI, e per la STESSA ragione: il nemico e l'ARMATURA tengono gli
+# ottanti, perche' si muovono davvero in otto direzioni - il nemico per la sua
+# AI, l'armatura perche' vola senza gravita'. Per loro le bande restano
+# DirectionDeltas. La gravita' e' quello che decide: inchioda il player a piedi
+# a destra e sinistra, e li' sei bande su otto sarebbero pagate per niente.
 #
 # IL NUMERO DELLA SEQUENZA STA NELLA CELLA IN ALTO A SINISTRA. Le altre cinque
 # celle portano il numero del FOTOGRAMMA, come prima. Serve a rispondere a
@@ -35,6 +48,8 @@
 #     blocco. L'arancione cambia solo di che colore e' quel blocco: nessun
 #     pixel in piu' coperto, nessuna sagoma diversa nel cookie-cut. Lo stacco
 #     fra un fotogramma e l'altro resta indice 0, come deve.
+#   L'etichetta della sequenza: 0 idle, 1 cammino, 2 corsa, 3 salto, 4 lancio,
+#   5 armatura.
 #   - IL RESPIRO: il disegno scende di [0,1,2,1] px a seconda del fotogramma,
 #     cosi' l'idle e' un MOVIMENTO e non quattro numeri che si alternano. Se a
 #     schermo l'omino fermo non sale e scende, l'animazione non sta avanzando.
@@ -94,6 +109,10 @@ RADICE = valori.RADICE
 CELLA = 16          # la cella del segnaposto e' una TILE: si conta a vista
 PIANI = 5
 
+# Quante tinte ha un segnaposto di questo script: lo zero dello stacco, il
+# fondo e il segno. Non una di piu'. Serve a RICONOSCERLO, vedi sotto.
+MAX_SEGNAPOSTO = 3
+
 # Quale coppia di EQU descrive quale file. Non e' un elenco di comodo: e'
 # l'unico posto che lega un nome di file alla sua geometria, e serve perche'
 # lo stesso disegno fa da segnaposto a piu' sheet con taglie diverse.
@@ -114,12 +133,41 @@ SHEET = dict([
     _player('OminoCorsa.raw',   'OMINO_CORSA',  2),
     _player('OminoSalto.raw',   'OMINO_SALTO',  3),
     _player('OminoLancio.raw',  'OMINO_LANCIO', 4),
+    # IL GIRO, segnaposto al 13 dicembre 2026: l'arte e' una GIF che non c'e'
+    # ancora, e questo foglio serve a provare la MECCANICA - gli 8 quadri
+    # fermo, l'aggancio con idle e cammino, il giro in coda alla frenata.
+    # Una cosa il segnaposto non la puo' mostrare, e va saputa guardandolo: la
+    # banda del giro e' il verso di ARRIVO, mentre la freccia disegnata qui
+    # dice "questa e' la banda DX" come in tutti gli altri fogli. Quindi
+    # girandosi verso destra si vedono quattro fotogrammi con la freccia gia'
+    # a destra, e non e' un errore.
+    _player('OminoGiro.raw',    'OMINO_GIRO',   6),
+    # L'ARMATURA e' del player ma ha le bande in ORDINE DI OTTANTE, come il
+    # nemico: vola senza gravita', quindi si muove in otto direzioni vere e le
+    # otto bande si vedono tutte. Percio' verso=False - le direzioni le legge da
+    # DirectionDeltas - ma seq=5, perche' resta una delle sequenze del player e
+    # l'etichetta in alto a sinistra serve a riconoscerla a schermo.
+    # Il RESPIRO qui marca le due META': i primi ARMA_N_FERMO fotogrammi sono
+    # l'armatura che si tiene su e si alzano e abbassano, gli altri sono i
+    # propulsori e stanno fermi. Serve a rispondere a vista a "quale meta' sta
+    # girando", che altrimenti si distinguerebbe solo contando i numeri.
+    # Il limite si LEGGE dalla EQU: la divisione dei fotogrammi sta nel
+    # sorgente, qui non si ricopia.
+    ('OminoArmatura.raw', dict(
+        w='OMINO_W', h='OMINO_H',
+        sw='OMINO_ARMA_SHEET_W', sh='OMINO_ARMA_SHEET_H',
+        frames='OMINO_ARMA_FRAMES', bande='OMINO_ARMA_BANDE',
+        fondo='scuro', respiro=True, respiro_primi='ARMA_N_FERMO',
+        verso=False, seq=5)),
     ('Nemico32.raw', dict(
         w='NEMICO_W', h='NEMICO_H', sw='NEMICO_SHEET_W', sh='NEMICO_SHEET_H',
         frames='NEMICO_FRAMES', bande='NEMICO_BANDE',
         fondo='scuro', respiro=False, verso=False, seq=None)),
 ])
-PLAYER = [n for n in SHEET if SHEET[n]['verso']]
+# I fogli del PLAYER, quelli che `--tutti` rifa'. Non e' piu' "quelli con le
+# bande per verso": l'armatura e' del player e ha gli ottanti. Si riconoscono
+# dall'etichetta, che e' il numero della sequenza.
+PLAYER = [n for n in SHEET if SHEET[n]['seq'] is not None]
 
 # Lo scostamento verticale del respiro, per fotogramma. Si ripete ciclicamente
 # se i fotogrammi sono piu' di quattro, e si taglia se sono meno: in entrambi i
@@ -244,16 +292,84 @@ def indice_fondo(pal, quale):
     return indici_colore(pal)[0], 'il piu' + "'" + ' scuro'
 
 
+def indici_presenti(path, piani, limite):
+    """Gli indici di palette che compaiono nel .raw, al piu' `limite`+1.
+
+    Si ferma appena ne ha trovati uno di troppo: a questa funzione non serve
+    l'elenco completo, le serve rispondere a "sono piu' di tanti?"."""
+    d = open(path, 'rb').read()
+    if not d or len(d) % piani:
+        return None
+    psz = len(d) // piani
+    visti = set()
+    for o in range(psz):
+        b = [d[k * psz + o] for k in range(piani)]
+        if not any(b):
+            visti.add(0)
+            continue
+        for j in range(8):
+            m = 0x80 >> j
+            v = 0
+            for k in range(piani):
+                if b[k] & m:
+                    v |= 1 << k
+            visti.add(v)
+        if len(visti) > limite:
+            break
+    return visti
+
+
+def e_mio(path):
+    """Il foglio che c'e' adesso e' un segnaposto di questo script?
+
+    LA TRAPPOLA CHE QUESTO CHIUDE: dal 13 dicembre 2026 quattro dei sei fogli
+    del player sono ARTE, fatta da tools/omino-da-gif.py. Un `--tutti` dato
+    per abitudine li riscriveva tutti col segnaposto numerato, e la copia di
+    sicurezza della regola 15 e' l'unica cosa che avrebbe evitato il danno.
+    Non e' una cosa da affidare a chi si ricorda: un segnaposto si RICONOSCE,
+    perche' ha tre tinte in croce, e l'arte no. Il controllo guarda il file,
+    non un elenco di nomi da tenere aggiornato - cosi' vale anche per lancio e
+    armatura il giorno che avranno arte loro."""
+    if not os.path.exists(path):
+        return True, 'non c\'e\' ancora'
+    visti = indici_presenti(path, PIANI, MAX_SEGNAPOSTO)
+    if visti is None:
+        return True, ('e\' lungo %d byte, che non si dividono in %d piani: '
+                      'non lo riconosco' % (os.path.getsize(path), PIANI))
+    if len(visti) > MAX_SEGNAPOSTO:
+        return False, ('usa piu\' di %d tinte, quindi e\' arte'
+                       % MAX_SEGNAPOSTO)
+    return True, 'usa %d tinte, quindi e\' un segnaposto' % len(visti)
+
+
 def main():
     arg = sys.argv[1:]
+    forza = '--forza' in arg
+    guarda = '--guarda' in arg
     if '--tutti' in arg:
         for n in PLAYER:
-            if uno(n, '--guarda' in arg):
+            path = os.path.join(RADICE, 'grafica', n)
+            mio, perche = e_mio(path)
+            if not mio and not forza:
+                print('%s: NON lo tocco, %s. Lo fa tools\\omino-da-gif.py. '
+                      '(--forza per rimetterci il segnaposto)' % (n, perche))
+                print()
+                continue
+            if uno(n, guarda):
                 return 1
             print()
         return 0
-    return uno(next((a for a in arg if a.endswith('.raw')), 'OminoIdle.raw'),
-               '--guarda' in arg)
+    nome = next((a for a in arg if a.endswith('.raw')), 'OminoIdle.raw')
+    mio, perche = e_mio(os.path.join(RADICE, 'grafica', nome))
+    if not mio and not forza:
+        raise SystemExit(
+            '%s %s: questo script lo riscriverebbe col segnaposto numerato e '
+            'il disegno andrebbe perso. Lo fa tools\\omino-da-gif.py, dalle '
+            'GIF in risorse/grafica/. Se il segnaposto lo vuoi davvero - per '
+            'provare l\'accoppiamento banda/direzione, per esempio - ridallo '
+            'con --forza: la copia di sicurezza la fa comunque.'
+            % (nome, perche))
+    return uno(nome, guarda)
 
 
 def uno(nome, guarda):
@@ -275,7 +391,16 @@ def uno(nome, guarda):
         raise SystemExit('%s=%d non torna con %s*%s=%d'
                          % (spec['sh'], SH, spec['h'], spec['bande'], H * BANDE))
     # Il respiro per fotogramma: ciclico, cosi' regge qualunque FRAMES.
-    giu = [RESPIRO[f % len(RESPIRO)] if spec['respiro'] else 0
+    # `respiro_primi`, se c'e', lo limita ai primi N fotogrammi - il numero si
+    # legge dalla EQU che nomina, non si scrive qui.
+    limite = FRAMES
+    if spec.get('respiro_primi'):
+        limite = tab[spec['respiro_primi']]
+        if limite > FRAMES:
+            raise SystemExit('%s vale %d ma il foglio ha %d fotogrammi: la '
+                             'divisione non ci sta.'
+                             % (spec['respiro_primi'], limite, FRAMES))
+    giu = [RESPIRO[f % len(RESPIRO)] if (spec['respiro'] and f < limite) else 0
            for f in range(FRAMES)]
     if spec['verso']:
         dirs = versi(tab, BANDE)
@@ -300,6 +425,9 @@ def uno(nome, guarda):
     print('segno = indice %d rgb%s (il piu%s chiaro)' % (segno, pal[segno], "'"))
     print('respiro per fotogramma (px verso il basso): %s'
           % (', '.join(str(v) for v in giu) if spec['respiro'] else 'nessuno'))
+    if spec.get('respiro_primi'):
+        print('   (solo i primi %d, letti da %s: sono la meta\' FERMA)'
+              % (limite, spec['respiro_primi']))
     print('bande lette da %s: %s'
           % (fonte, ', '.join('%d=(%+d,%+d)' % (i, dx, dy)
                               for i, (dx, dy) in enumerate(dirs))))

@@ -56,8 +56,17 @@ NEMICO_H		EQU		32		; nemico: 2 tile
 ; Il nemico tiene le otto bande in ordine di ottante, cioe' bob_Banda a
 ; BANDA_DA_DIREZIONE e la maschera che fa il resto. Va bene: lui gira davvero
 ; in otto direzioni, e per lui le celle disegnate sono celle che si vedono.
+; GLI OTTANTI HANNO UN NOME, e non e' `8` scritto in due posti. Sono le righe
+; di DirectionDeltas, cioe' le direzioni in cui un'entita' puo' guardare: le
+; usano il nemico (che gira davvero in otto direzioni) e l'armatura (che vola
+; senza gravita', quindi anche lei). La guardia che lega questo numero alla
+; LUNGHEZZA VERA della tabella sta accanto alla tabella, in Variabili.i: qui
+; DirectionDeltas non esiste ancora e Devpac valuta una IFxx dove la incontra.
+; NON E' `VERSI_N`, che vale 4 ed e' un'altra cosa: i versi delle PORTE fra i
+; blocchi di mappa. Due numeri diversi, due nomi diversi.
+OTTANTI_N			EQU		8
 NEMICO_FRAMES		EQU		8		; frame di animazione per direzione
-NEMICO_BANDE		EQU		8		; bande verticali (vedi DirectionDeltas)
+NEMICO_BANDE		EQU		OTTANTI_N	; una banda per ottante
 
 ; Dimensioni REALI dei file. Servono in fase di ASSEMBLAGGIO, dove la struct
 ; non esiste ancora: dimensionano le maschere con ds.b e vanno passate a
@@ -85,24 +94,78 @@ NEMICO_PLANE_SIZE	EQU		(NEMICO_SHEET_W/8)*NEMICO_SHEET_H
 BANDA_DX			EQU		0
 BANDA_SX			EQU		1
 BANDA_GIU			EQU		2		; verso lo schermo: partenza, tasto giu', caduta
-; (3 = libera, per la posa di colpito)
+; (3 = nessun codice la sceglie. Dal 13 dicembre nel foglio dell'idle porta la
+;  posa DI SPALLE, che era nel PNG del disegnatore: e' arte gia' pagata e il
+;  posto c'era. Resta la banda da dare a "colpito" quando ci sara', e allora la
+;  posa di spalle la si butta o le si trova un verso che la selezioni.)
 ;
 ; I FOTOGRAMMI DEVONO ESSERE POTENZA DI 2 **SE L'ANIMAZIONE CICLA**, perche' il
 ; wrap in DisegnaBOB e' `AND (bob_Frames-1)` e non un confronto di intervallo.
-; Il salto fa eccezione con dodici: non cicla, il fotogramma lo sceglie la
+; Il salto fa eccezione con tredici: non cicla, il fotogramma lo sceglie la
 ; fisica (bob_IsMoving = ANIM_ESTERNA), e li' il wrap non viene nemmeno
 ; eseguito. Le bande invece sono SEMPRE mascherate, quindi potenza di 2 sempre.
 ; La prova e' la stessa del passo: i divisori di 16 sono tutti e soli 1,2,4,8,16.
-OMINO_IDLE_FRAMES	EQU		4
-OMINO_IDLE_BANDE	EQU		4		; DX, SX, GIU, piu' una libera
+OMINO_IDLE_FRAMES	EQU		4		; non sono quattro pose: una posa che respira
+OMINO_IDLE_BANDE	EQU		4		; DX, SX, GIU e, dal 13 dicembre, di spalle
 OMINO_CAMM_FRAMES	EQU		8
 OMINO_CAMM_BANDE	EQU		2
 OMINO_CORSA_FRAMES	EQU		8
 OMINO_CORSA_BANDE	EQU		2
-OMINO_SALTO_FRAMES	EQU		12		; 3 stacco + 6 volo + 3 atterraggio
+OMINO_SALTO_FRAMES	EQU		13		; 3 stacco + 7 volo + 3 atterraggio
 OMINO_SALTO_BANDE	EQU		2
-OMINO_LANCIO_FRAMES	EQU		4
+; IL LANCIO: otto fotogrammi, uno per fase del tiro. Erano quattro, e a
+; quattro il gesto scattava: le fasi che il diagramma biomeccanico nomina sono
+; piu' di quattro, e saltarne meta' si vede. Otto e' anche potenza di 2, quindi
+; la guardia qui sotto continua a passare - non servirebbe, perche' la posa e'
+; ANIM_ESTERNA e il wrap non viene eseguito, ma finche' il numero e' buono la
+; guardia non costa niente.
+; Costa 11520 byte di foglio e 2304 di maschera in piu'.
+OMINO_LANCIO_FRAMES	EQU		8
 OMINO_LANCIO_BANDE	EQU		2
+; LA CADUTA HA UN FOGLIO SUO, e non e' un doppione del salto. Il salto in volo
+; e' un BALZO - corpo raccolto, gambe piegate sotto - e su una caduta non ci
+; sta: chi cade da un bordo non e' mai saltato. Il foglio della caduta prende
+; dalla stessa GIF la posa che scende dritta e le tre dell'atterraggio, che
+; sono un accovacciamento DISEGNATO, e la discesa non cicla: la tiene.
+OMINO_CADUTA_FRAMES	EQU		4		; 1 di discesa + 3 di atterraggio
+OMINO_CADUTA_BANDE	EQU		2
+; IL GIRO: il cambio di direzione, che fino al 13 dicembre era un ribaltamento
+; istantaneo della banda. La TESTA gira per prima e il corpo la segue.
+; LA BANDA E' LA DIREZIONE DI ARRIVO, non quella di partenza: il foglio porta
+; la transizione INTERA, quindi il fotogramma 0 mostra ancora il verso vecchio
+; e l'ultimo e' gia' la posa in piedi del verso nuovo. Detto altrimenti: la
+; banda DX e' "si sta girando VERSO destra", e nel suo fotogramma 0 l'omino
+; guarda ancora a sinistra. Chi legge il foglio non deve ricordare da dove si
+; veniva.
+; Non cicla - lo scorre AvanzaGiro una volta sola e poi tiene l'ultimo - quindi
+; i fotogrammi non devono essere potenza di 2, come per il salto e la caduta.
+OMINO_GIRO_FRAMES	EQU		4		; testa, corpo, testa che finisce, in piedi
+OMINO_GIRO_BANDE	EQU		2
+; LA FRENATA: i quadri in cui il player scivola dopo aver mollato il tasto a
+; tutta velocita'. Fino al 14 dicembre li copriva il foglio del CAMMINO, e si
+; vedeva: l'omino camminava mentre pattinava all'indietro. Il gesto e' uno
+; SKID - piedi avanti puntellati, busto indietro, braccia a bilanciare - e
+; l'ultimo fotogramma e' l'omino in piedi, perche' subito dopo la posa passa
+; all'idle.
+; QUATTRO FOTOGRAMMI PERCHE' 24 SI DIVIDE PER QUATTRO: la frenata dura
+; FRENATA_QUADRI = 24 quadri, e con quattro fotogrammi FRENATA_DELAY esce 6
+; esatto. Il legame e' una EQU derivata in CostGioco.i, non un numero scritto
+; due volte, e una guardia si ferma se un giorno i due non si dividono piu'.
+; Non cicla e non ha un contatore suo: il fotogramma SI RICAVA dai quadri gia'
+; scivolati, che bob_RampaCont tiene gia'. Vedi AvanzaFrenata.
+OMINO_FRENATA_FRAMES	EQU		4	; si pianta, scivola, si raddrizza, fermo
+OMINO_FRENATA_BANDE		EQU		2
+; L'ARMATURA E' L'ECCEZIONE, e il motivo e' la fisica: vola SENZA GRAVITA',
+; quindi si muove davvero in otto direzioni e tutte e otto le bande si vedono.
+; E' la stessa ragione per cui il nemico le ha tenute, ed e' l'opposto del
+; player a piedi: li' la gravita' inchioda il movimento a destra e sinistra, e
+; otto bande volevano dire pagarne sei per niente.
+; Di conseguenza le sue bande sono in ORDINE DI OTTANTE e non DX/SX/GIU: chi
+; sceglie questa posa scrive BANDA_DA_DIREZIONE in bob_Banda e lascia che la
+; riga la detti bob_Direzione, come fanno nemici, pietra e falo'. E' esattamente
+; il caso per cui quel sentinella esiste.
+OMINO_ARMA_FRAMES	EQU		8
+OMINO_ARMA_BANDE	EQU		OTTANTI_N
 
 ; Le guardie. Le bande sempre; i fotogrammi solo dove l'animazione cicla.
 	IFNE	16-(16/OMINO_IDLE_FRAMES)*OMINO_IDLE_FRAMES
@@ -131,6 +194,21 @@ ERRORE_LANCIO_FRAMES_NON_POT2	EQU		1/0
 	ENDC
 	IFNE	16-(16/OMINO_LANCIO_BANDE)*OMINO_LANCIO_BANDE
 ERRORE_LANCIO_BANDE_NON_POT2	EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_CADUTA_BANDE)*OMINO_CADUTA_BANDE
+ERRORE_CADUTA_BANDE_NON_POT2	EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_GIRO_BANDE)*OMINO_GIRO_BANDE
+ERRORE_GIRO_BANDE_NON_POT2		EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_FRENATA_BANDE)*OMINO_FRENATA_BANDE
+ERRORE_FRENATA_BANDE_NON_POT2	EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_ARMA_FRAMES)*OMINO_ARMA_FRAMES
+ERRORE_ARMA_FRAMES_NON_POT2		EQU		1/0
+	ENDC
+	IFNE	16-(16/OMINO_ARMA_BANDE)*OMINO_ARMA_BANDE
+ERRORE_ARMA_BANDE_NON_POT2		EQU		1/0
 	ENDC
 ; La banda piu' alta che il codice nomina deve esistere nel foglio che la usa:
 ; BANDA_GIU la chiede solo l'idle, ed e' l'unico foglio con piu' di due bande.
@@ -161,6 +239,18 @@ OMINO_SALTO_PLANE_SIZE	EQU		(OMINO_SALTO_SHEET_W/8)*OMINO_SALTO_SHEET_H
 OMINO_LANCIO_SHEET_W	EQU		(OMINO_W/16+1)*2*OMINO_LANCIO_FRAMES*8
 OMINO_LANCIO_SHEET_H	EQU		OMINO_H*OMINO_LANCIO_BANDE
 OMINO_LANCIO_PLANE_SIZE	EQU		(OMINO_LANCIO_SHEET_W/8)*OMINO_LANCIO_SHEET_H
+OMINO_CADUTA_SHEET_W	EQU		(OMINO_W/16+1)*2*OMINO_CADUTA_FRAMES*8
+OMINO_CADUTA_SHEET_H	EQU		OMINO_H*OMINO_CADUTA_BANDE
+OMINO_CADUTA_PLANE_SIZE	EQU		(OMINO_CADUTA_SHEET_W/8)*OMINO_CADUTA_SHEET_H
+OMINO_GIRO_SHEET_W		EQU		(OMINO_W/16+1)*2*OMINO_GIRO_FRAMES*8
+OMINO_GIRO_SHEET_H		EQU		OMINO_H*OMINO_GIRO_BANDE
+OMINO_GIRO_PLANE_SIZE	EQU		(OMINO_GIRO_SHEET_W/8)*OMINO_GIRO_SHEET_H
+OMINO_FRENATA_SHEET_W	EQU		(OMINO_W/16+1)*2*OMINO_FRENATA_FRAMES*8
+OMINO_FRENATA_SHEET_H	EQU		OMINO_H*OMINO_FRENATA_BANDE
+OMINO_FRENATA_PLANE_SIZE	EQU		(OMINO_FRENATA_SHEET_W/8)*OMINO_FRENATA_SHEET_H
+OMINO_ARMA_SHEET_W		EQU		(OMINO_W/16+1)*2*OMINO_ARMA_FRAMES*8
+OMINO_ARMA_SHEET_H		EQU		OMINO_H*OMINO_ARMA_BANDE
+OMINO_ARMA_PLANE_SIZE	EQU		(OMINO_ARMA_SHEET_W/8)*OMINO_ARMA_SHEET_H
 
 ; Volume di COLLISIONE. Oggi coincide con la grafica per tutti e due, ma resta
 ; una EQU a parte e non un alias scritto a mano: e' la manopola con cui si
@@ -177,6 +267,52 @@ NEMICO_COLL_H		EQU		NEMICO_H
 ; presuppongono che le due misure coincidano: sono confronti a DUE LATI, uno
 ; per ogni estremo, e reggono anche se un giorno divergono. Costano quanto il
 ; valore assoluto che facevano prima, anzi una NEG in meno.
+
+; ---- I SEI TONI DEL PERSONAGGIO: voci di palette prese fra quelle LIBERE ----
+; Dal 13 dicembre 2026 l'arte del player non e' piu' il segnaposto numerato: e'
+; il personaggio disegnato, e porta una rampa di sei bruni che nella palette del
+; gioco non c'era. Senza, l'arte si schiaccia su quattro tinte (5, 6, 18, 19) e
+; il modellato sparisce: il confronto e' stato guardato a schermo prima di
+; scegliere.
+;
+; LE VOCI SONO LIBERE, e non e' una supposizione: censite contando gli indici
+; davvero presenti in Tiles1, Tiles2, Nemico32, Pietra e nei fogli del player.
+; Restano fuori da ogni pixel 9-12, 21-23, 26 e 28-31. Il falo' si era gia'
+; preso 13, 14, 15 con la stessa misura; la pietra usa 24, 25 e 27 e non si
+; tocca. Qui ne servono sei: 21, 22, 23, 26, 28, 29.
+;
+; NOTTE E DISSOLVENZA NON VANNO TOCCATE: la palette di notte e le sedici rampe
+; del fade si CALCOLANO da GamePalHi/GamePalLo a runtime (Palette.i), quindi
+; seguono da sole qualunque voce si cambi.
+;
+; Colori a 24 bit, come il PNG di partenza. La palette del gioco sta in due
+; blocchi copper (nibble alti e bassi) e le due word si derivano da qui: il
+; colore compare UNA volta sola nel sorgente, come per il falo'.
+; L'ordine e' quello della rampa, dal piu' scuro al piu' chiaro.
+OMINO_C1_RGB		EQU		$2a1a10		; ombra piena     -> indice 21
+OMINO_C2_RGB		EQU		$4a2c18		; ombra           -> indice 22
+OMINO_C3_RGB		EQU		$6e4424		; mezzatinta bassa-> indice 23
+OMINO_C4_RGB		EQU		$9a6a3e		; mezzatinta alta -> indice 26
+OMINO_C5_RGB		EQU		$c4935e		; luce            -> indice 28
+OMINO_C6_RGB		EQU		$e6be8a		; luce piena      -> indice 29
+; nibble alti e bassi, derivati: il colore non va ricopiato a mano in due posti
+OMINO_C1_HI	EQU	((((OMINO_C1_RGB>>20)&15)<<8)|(((OMINO_C1_RGB>>12)&15)<<4)|((OMINO_C1_RGB>>4)&15))
+OMINO_C1_LO	EQU	((((OMINO_C1_RGB>>16)&15)<<8)|(((OMINO_C1_RGB>>8)&15)<<4)|(OMINO_C1_RGB&15))
+OMINO_C2_HI	EQU	((((OMINO_C2_RGB>>20)&15)<<8)|(((OMINO_C2_RGB>>12)&15)<<4)|((OMINO_C2_RGB>>4)&15))
+OMINO_C2_LO	EQU	((((OMINO_C2_RGB>>16)&15)<<8)|(((OMINO_C2_RGB>>8)&15)<<4)|(OMINO_C2_RGB&15))
+OMINO_C3_HI	EQU	((((OMINO_C3_RGB>>20)&15)<<8)|(((OMINO_C3_RGB>>12)&15)<<4)|((OMINO_C3_RGB>>4)&15))
+OMINO_C3_LO	EQU	((((OMINO_C3_RGB>>16)&15)<<8)|(((OMINO_C3_RGB>>8)&15)<<4)|(OMINO_C3_RGB&15))
+OMINO_C4_HI	EQU	((((OMINO_C4_RGB>>20)&15)<<8)|(((OMINO_C4_RGB>>12)&15)<<4)|((OMINO_C4_RGB>>4)&15))
+OMINO_C4_LO	EQU	((((OMINO_C4_RGB>>16)&15)<<8)|(((OMINO_C4_RGB>>8)&15)<<4)|(OMINO_C4_RGB&15))
+OMINO_C5_HI	EQU	((((OMINO_C5_RGB>>20)&15)<<8)|(((OMINO_C5_RGB>>12)&15)<<4)|((OMINO_C5_RGB>>4)&15))
+OMINO_C5_LO	EQU	((((OMINO_C5_RGB>>16)&15)<<8)|(((OMINO_C5_RGB>>8)&15)<<4)|(OMINO_C5_RGB&15))
+OMINO_C6_HI	EQU	((((OMINO_C6_RGB>>20)&15)<<8)|(((OMINO_C6_RGB>>12)&15)<<4)|((OMINO_C6_RGB>>4)&15))
+OMINO_C6_LO	EQU	((((OMINO_C6_RGB>>16)&15)<<8)|(((OMINO_C6_RGB>>8)&15)<<4)|(OMINO_C6_RGB&15))
+; Le altre quattro tinte dell'arte sono gia' in palette e NON si duplicano:
+; $662211 e' l'indice 6, $aa5522 il 18, $ffccaa il 19, il nero il 20.
+; tools/omino-da-gif.py non le sa: cerca ogni tinta della GIF nella palette per
+; corrispondenza esatta e si ferma se una non la trova, cosi' il legame
+; tinta<->indice vive in un posto solo, che e' il blocco copper.
 ; ===================== DIMENSIONI DELLA MAPPA =====================
 ; Le uniche due manopole del livello, e descrivono un FILE: la mappa non e'
 ; piu' un blocco dc.w qui dentro ma grafica/mappa1.raw, una word per tile,

@@ -247,9 +247,12 @@ AggiornaPlayerScreenPos:
 *   SuonoPassi ha gia' pagato una volta, ed e' scritto nel suo commento.
 *
 *   IN 8 DIREZIONI (GravityOn=0) bob_Grounded resta 0 e bob_VelY non la muove
-*   nessuno, quindi si cade "senza aver saltato": posa idle, banda verso lo
-*   schermo. E' una modalita' di prova e va bene cosi'; saperlo evita di
-*   cercare un difetto che non c'e'.
+*   nessuno, quindi si e' sempre "in aria" a velocita' zero. Fino al 13
+*   dicembre questo dava posa idle con la banda verso lo schermo; adesso zero
+*   e' sotto CADUTA_VY_MIN, quindi si cade nel ramo di terra e l'omino cammina
+*   e sta fermo come in platform. E' un miglioramento di contorno in una
+*   modalita' di prova, ma e' un cambiamento: saperlo evita di cercare un
+*   difetto che non c'e'.
 *
 *   DISTRUGGE: nulla.
 ScegliPosaPlayer:
@@ -278,42 +281,134 @@ ScegliPosaPlayer:
 	MOVE.L	bob_Gfx(A0),D2
 	CMP.L	#OMINO_SALTO,D2
 	BEQ.S	.salto
-	; caduta senza aver saltato: idle rivolto allo schermo
-	MOVEQ	#BANDA_GIU,D1
-	MOVEQ	#POSA_IDLE,D0
-	BRA.S	.applica
+	CMP.L	#OMINO_CADUTA,D2
+	BEQ.S	.caduta					; gia' sta cadendo: ci resta
+	; CADUTA SENZA AVER SALTATO, e ha un foglio SUO. Tre note sull'ordine:
+	; i due controlli sul foglio stanno PRIMA di questo, se no all'apice di un
+	; salto - dove bob_VelY passa per zero - la posa cadrebbe qui; la banda
+	; resta quella di lato, perche' il foglio della caduta ha due bande e
+	; BANDA_GIU verrebbe mascherata a BANDA_DX da DisegnaBOB; e il fotogramma
+	; non si tocca, perche' ApplicaPosa lo azzera e lo zero del foglio della
+	; caduta e' gia' la prima posa che scende.
+	; La velocita' passa per un registro invece di confrontarla sul posto:
+	; `CMP.W #imm,d16(An)` nel sorgente non c'e', e una forma nuova va
+	; assemblata prima di fidarsene. Questa e' la stessa scelta del 6 dicembre.
+	MOVE.W	bob_VelY(A0),D2
+	CMP.W	#CADUTA_VY_MIN,D2
+	BLT.W	.aTerra					; scalino, non caduta: si continua a piedi
+.caduta:
+	MOVEQ	#POSA_CADUTA,D0
+	BRA.W	.applica
 .salto:
 	MOVEQ	#POSA_SALTO,D0
-	BRA.S	.applica
+	BRA.W	.applica				; .W e non .S: il blocco "a terra" che sta
+									; in mezzo e' cresciuto e la stima dava
+									; +110 su un limite di 127. Due byte contro
+									; un `branch out of range` fra due consegne.
 
 	; =========================== A TERRA ===========================
 .aTerra:
-	; L'ATTERRAGGIO E' ANCORA SALTO: toccato terra la posa resta quella finche'
-	; i tre fotogrammi di atterraggio non sono scorsi E l'ultimo non e' stato
-	; tenuto per il suo tempo. Lo stato per saperlo c'e' gia' - quale foglio e'
-	; legato, a che fotogramma e' arrivato, quanto e' fermo li' - e non serve
-	; una variabile "sto atterrando".
+	; TOCCATO TERRA LA POSA RESTA QUELLA DI PRIMA finche' i fotogrammi di
+	; atterraggio non sono scorsi E l'ultimo non e' stato tenuto per il suo
+	; tempo. Vale per DUE fogli, il salto e la caduta, che atterrano allo
+	; stesso modo ma hanno lunghezze diverse: il confronto si fa sul numero di
+	; fotogrammi del foglio che e' legato adesso.
+	; Lo stato per saperlo c'e' gia' - quale foglio, a che fotogramma, quanto
+	; e' fermo li' - e non serve una variabile "sto atterrando".
 	; IL SECONDO CONTROLLO, quello sul contatore, non e' pedanteria: senza,
 	; l'ultimo fotogramma lampeggerebbe per un quadro solo, perche' il selettore
-	; lascerebbe la posa appena il fotogramma arriva in fondo. AvanzaSalto NON
-	; azzera il contatore quando tiene l'ultimo, ed e' li' che lo si legge.
+	; lascerebbe la posa appena il fotogramma arriva in fondo. AvanzaSalto e
+	; AvanzaCaduta NON azzerano il contatore quando tengono l'ultimo, ed e' li'
+	; che lo si legge.
 	MOVE.L	bob_Gfx(A0),D2
 	CMP.L	#OMINO_SALTO,D2
+	BNE.S	.forseCaduta
+	MOVEQ	#POSA_SALTO,D0
+	MOVE.W	#OMINO_SALTO_FRAMES-1,D2
+	BRA.S	.provaAtter
+.forseCaduta:
+	CMP.L	#OMINO_CADUTA,D2
 	BNE.S	.nonAtterra
-	MOVE.W	bob_AnimFrame(A0),D2
-	CMP.W	#OMINO_SALTO_FRAMES-1,D2
-	BLT.S	.salto					; non e' in fondo: il salto continua
+	MOVEQ	#POSA_CADUTA,D0
+	MOVE.W	#OMINO_CADUTA_FRAMES-1,D2
+.provaAtter:
+	CMP.W	bob_AnimFrame(A0),D2
+	BGT.W	.applica				; non e' in fondo: la posa continua
 	MOVE.W	bob_FrameCont(A0),D2
-	CMP.W	#SALTO_DELAY,D2
-	BLT.S	.salto					; in fondo ma non ancora tenuto
+	CMP.W	bob_AnimDelay(A0),D2
+	BLT.W	.applica				; in fondo ma non ancora tenuto
 .nonAtterra:
 
 	; ----- il lancio batte cammino e corsa, per tutto il cooldown -----
 	TST.W	bob_Cooldown(A0)
 	BEQ.S	.nonLancia
 	MOVEQ	#POSA_LANCIO,D0
-	BRA.S	.applica
+	BRA.W	.applica				; .W e non .S: il blocco del giro, che sta
+									; qui sotto, ha portato la stima da +44 a
+									; +110 su un limite di 127
 .nonLancia:
+
+	; ----- IL GIRO: cambiare verso costa dei quadri -----
+	; Due domande distinte, e la prima deve venire prima: sta GIA' girando, e
+	; allora ci resta finche' i fotogrammi non sono scorsi; oppure DEVE
+	; cominciare, e allora la banda che vuole e' l'opposta di quella che sta
+	; mostrando.
+	; "QUELLA CHE STA MOSTRANDO" E' bob_Banda, che nessuno azzera fra un quadro
+	; e l'altro: e' gia' lo stato del quadro precedente. Una variabile
+	; "direzione mostrata" sarebbe la seconda copia di un fatto che c'e' gia'.
+	; D1 porta la banda VOLUTA, calcolata in testa a questa routine da
+	; bob_UltimaDirX, e a questo punto vale per forza BANDA_DX o BANDA_SX:
+	; BANDA_GIU la scrive il ramo dell'idle, che sta piu' sotto.
+	MOVE.L	bob_Gfx(A0),D2
+	CMP.L	#OMINO_GIRO,D2
+	BNE.S	.forseGira
+	MOVE.W	#OMINO_GIRO_FRAMES-1,D2
+	CMP.W	bob_AnimFrame(A0),D2
+	BGT.S	.giroInCorso			; non e' in fondo
+	MOVE.W	bob_FrameCont(A0),D2
+	CMP.W	bob_AnimDelay(A0),D2
+	BGE.S	.nonGira				; in fondo E tenuto: il giro e' finito, e
+									; D1 e' ancora la banda del verso nuovo
+.giroInCorso:
+	; LA BANDA NON SI AGGIORNA finche' il giro non e' finito: va a termine
+	; verso dove era partito. Se nel frattempo il giocatore ha cambiato idea,
+	; al quadro dopo ne comincia un altro - meglio di un lampo a meta'
+	; sequenza, che e' quello che si vedrebbe cambiando banda qui.
+	MOVE.W	bob_Banda(A0),D1
+	MOVEQ	#POSA_GIRO,D0
+	BRA.S	.applica
+.forseGira:
+	; SI COMINCIA SOLO FRA I DUE PROFILI. Da BANDA_GIU - l'idle col tasto giu' -
+	; non si gira, perche' il foglio quella transizione non ce l'ha e perche'
+	; guardare lo schermo non e' un verso di marcia; e il sentinella
+	; BANDA_DA_DIREZIONE e' negativo, quindi va escluso anche lui.
+	MOVE.W	bob_Banda(A0),D2
+	CMP.W	D1,D2
+	BEQ.S	.nonGira				; guarda gia' da quella parte
+	TST.W	D2
+	BMI.S	.nonGira				; BANDA_DA_DIREZIONE
+	CMP.W	#BANDA_GIU,D2
+	BGE.S	.nonGira
+	MOVEQ	#POSA_GIRO,D0
+	BRA.S	.applica
+.nonGira:
+
+	; ----- LA FRENATA: scivolare non e' camminare -----
+	; Fino al 14 dicembre questi quadri li copriva il foglio del CAMMINO, e a
+	; schermo l'omino camminava mentre pattinava all'indietro.
+	; LO STATO C'E' GIA' e non serve un campo nuovo: bob_RampaCont NEGATIVO
+	; vuol dire "sta frenando" (CostGioco.i, blocco della frenata). La lettura
+	; e' di questo quadro, perche' LeggiJoystick gira prima di qui.
+	; STA DOPO IL GIRO e prima del cammino: frenando non si gira - il verso
+	; voluto resta quello vecchio, che lo rimette bob_RampaDir - quindi
+	; l'ordine fra i due non si vede mai; metterla invece sotto "fermo?"
+	; sarebbe sbagliato, perche' chi frena ha IntentX diverso da zero e
+	; cadrebbe nel cammino, che e' il difetto che si sta togliendo.
+	TST.W	bob_RampaCont(A0)
+	BPL.S	.nonFrena
+	MOVEQ	#POSA_FRENATA,D0
+	BRA.S	.applica
+.nonFrena:
 
 	; ----- fermo? -----
 	TST.W	IntentX
@@ -338,14 +433,34 @@ ScegliPosaPlayer:
 .applica:
 	MOVE.W	D1,bob_Banda(A0)
 	BSR.W	ApplicaPosa
-	; Le due pose a fotogramma esterno. ApplicaPosa ha gia' messo
+	; Le pose a fotogramma esterno. ApplicaPosa ha gia' messo
 	; bob_IsMoving = ANIM_ESTERNA per loro, quindi DisegnaBOB non tocchera' ne'
 	; il fotogramma ne' il contatore: da qui in giu' sono roba nostra.
 	CMP.W	#POSA_SALTO,D0
 	BEQ.S	.guidaSalto
+	CMP.W	#POSA_CADUTA,D0
+	BEQ.S	.guidaCaduta
+	CMP.W	#POSA_GIRO,D0
+	BEQ.S	.guidaGiro
+	CMP.W	#POSA_FRENATA,D0
+	BEQ.S	.guidaFrenata
+	CMP.W	#POSA_ARMATURA,D0
+	BEQ.S	.guidaArmatura
 	CMP.W	#POSA_LANCIO,D0
 	BNE.S	.fine
 	BSR.W	AvanzaLancio
+	BRA.S	.fine
+.guidaArmatura:
+	BSR.W	AvanzaArmatura
+	BRA.S	.fine
+.guidaCaduta:
+	BSR.W	AvanzaCaduta
+	BRA.S	.fine
+.guidaGiro:
+	BSR.W	AvanzaGiro
+	BRA.S	.fine
+.guidaFrenata:
+	BSR.W	AvanzaFrenata
 	BRA.S	.fine
 .guidaSalto:
 	BSR.W	AvanzaSalto
@@ -359,12 +474,32 @@ ScegliPosaPlayer:
 *     SALTO_DA_VOLO..        volo, in cerchio finche' si e' per aria
 *     SALTO_DA_ATTER..fine   atterraggio, una volta, e poi tiene l'ultimo
 *   Gira solo mentre la posa e' POSA_SALTO, che ha modo ANIM_ESTERNA.
+*
+*   IL PASSO E' DI GRUPPO, non di posa, e lo riscrive questa routine a ogni
+*   quadro: con un passo solo o lo stacco e' lento o il volo e' frenetico.
+*   Stesso impianto di AvanzaArmatura, che fa lo stesso per le sue due meta'.
+*   Chi legge bob_AnimDelay piu' tardi - ScegliPosaPlayer, per sapere se
+*   l'atterraggio e' finito - trova il passo del gruppo in cui il fotogramma
+*   sta adesso, che e' quello giusto.
 *   IN: A0 = Player.  DISTRUGGE: nulla.
 AvanzaSalto:
-	MOVEM.L	D0,-(SP)
+	MOVEM.L	D0-D1,-(SP)
+
+	; ----- il passo del gruppo in cui si trova il fotogramma -----
+	MOVE.W	bob_AnimFrame(A0),D1
+	MOVE.W	#SALTO_DELAY_STACCO,D0
+	CMP.W	#SALTO_DA_VOLO,D1
+	BLT.S	.passoScelto
+	MOVE.W	#SALTO_DELAY_VOLO,D0
+	CMP.W	#SALTO_DA_ATTER,D1
+	BLT.S	.passoScelto
+	MOVE.W	#SALTO_DELAY_ATTER,D0
+.passoScelto:
+	MOVE.W	D0,bob_AnimDelay(A0)
+
 	ADDQ.W	#1,bob_FrameCont(A0)
 	MOVE.W	bob_FrameCont(A0),D0
-	CMP.W	#SALTO_DELAY,D0
+	CMP.W	bob_AnimDelay(A0),D0
 	BLT.S	.fine					; non e' ancora ora di cambiare fotogramma
 	MOVE.W	bob_AnimFrame(A0),D0
 	TST.W	bob_Grounded(A0)
@@ -390,26 +525,222 @@ AvanzaSalto:
 	MOVE.W	D0,bob_AnimFrame(A0)
 	CLR.W	bob_FrameCont(A0)
 .fine:
+	MOVEM.L	(SP)+,D0-D1
+	RTS
+
+* AvanzaCaduta
+*   Il fotogramma della caduta: DUE gruppi e NESSUN ciclo, che e' la
+*   differenza con il salto.
+*     0..CADUTA_DA_ATTER-1    scende, scorre una volta e TIENE l'ultima
+*     CADUTA_DA_ATTER..fine   atterraggio, scorre una volta e tiene l'ultimo
+*   Tenere invece di ciclare e' il punto: una caduta di cento pixel mostra la
+*   stessa posa fino a terra, che e' quello che fa un corpo che cade. Il volo
+*   del salto invece cicla, ed e' per questo che riusarlo per le cadute dava un
+*   omino che si riraggomitolava a mezz'aria.
+*   IN: A0 = Player.  DISTRUGGE: nulla.
+AvanzaCaduta:
+	MOVEM.L	D0,-(SP)
+	ADDQ.W	#1,bob_FrameCont(A0)
+	MOVE.W	bob_FrameCont(A0),D0
+	CMP.W	bob_AnimDelay(A0),D0
+	BLT.S	.fine					; non e' ancora ora di cambiare fotogramma
+	MOVE.W	bob_AnimFrame(A0),D0
+	TST.W	bob_Grounded(A0)
+	BNE.S	.aTerra
+	; ----- in aria: la discesa scorre una volta e poi si tiene -----
+	CMP.W	#CADUTA_DA_ATTER-1,D0
+	BLT.S	.avanti
+	CLR.W	bob_FrameCont(A0)		; tiene l'ultima: il contatore si azzera,
+	BRA.S	.fine					; se no cresce per tutta la caduta
+.aTerra:
+	CMP.W	#CADUTA_DA_ATTER,D0
+	BLT.S	.primoAtter				; stava scendendo: ha appena toccato
+	CMP.W	#OMINO_CADUTA_FRAMES-1,D0
+	BGE.S	.fine					; ULTIMO: si tiene, e il contatore NON si
+									; azzera - e' cosi' che ScegliPosaPlayer
+									; sa che l'atterraggio e' finito.
+.avanti:
+	ADDQ.W	#1,D0
+	BRA.S	.scrivi
+.primoAtter:
+	MOVEQ	#CADUTA_DA_ATTER,D0
+.scrivi:
+	MOVE.W	D0,bob_AnimFrame(A0)
+	CLR.W	bob_FrameCont(A0)
+.fine:
 	MOVEM.L	(SP)+,D0
+	RTS
+
+* AvanzaGiro
+*   I fotogrammi del giro scorrono UNA volta e poi l'ultimo si tiene. Non e'
+*   un ciclo e non ha gruppi: e' una transizione, e quando e' finita la posa
+*   la lascia ScegliPosaPlayer.
+*
+*   SOMIGLIA A AvanzaLancio MA NON E' LUI, e la differenza e' una riga: qui
+*   sull'ultimo fotogramma IL CONTATORE CONTINUA A SALIRE. AvanzaLancio esce
+*   prima di toccarlo, perche' li' a dire quando mollare la posa e' il
+*   cooldown; qui non c'e' nessun altro orologio, e il contatore fermo a zero
+*   vorrebbe dire un giro che non finisce mai. E' lo stesso motivo per cui
+*   AvanzaCaduta non azzera il contatore sull'ultimo fotogramma.
+*   IN: A0 = Player.  DISTRUGGE: nulla.
+AvanzaGiro:
+	MOVEM.L	D0,-(SP)
+	ADDQ.W	#1,bob_FrameCont(A0)
+	MOVE.W	bob_FrameCont(A0),D0
+	CMP.W	bob_AnimDelay(A0),D0
+	BLT.S	.fine					; non e' ancora ora di cambiare fotogramma
+	MOVE.W	bob_AnimFrame(A0),D0
+	CMP.W	#OMINO_GIRO_FRAMES-1,D0
+	BGE.S	.fine					; ULTIMO: si tiene, e il contatore NON si
+									; azzera - e' cosi' che ScegliPosaPlayer sa
+									; che il giro e' finito
+	ADDQ.W	#1,D0
+	MOVE.W	D0,bob_AnimFrame(A0)
+	CLR.W	bob_FrameCont(A0)
+.fine:
+	MOVEM.L	(SP)+,D0
+	RTS
+
+* AvanzaFrenata
+*   Il fotogramma della scivolata, e qui NON C'E' NESSUN CONTATORE: lo stato
+*   che serve esiste gia'. bob_RampaCont sale da -FRENATA_QUADRI a zero mentre
+*   si frena, quindi i quadri GIA' SCIVOLATI sono FRENATA_QUADRI + RampaCont,
+*   e il fotogramma e' quel numero diviso FRENATA_DELAY.
+*
+*   PERCHE' NON bob_FrameCont come le altre pose: un contatore proprio sarebbe
+*   una seconda copia di un fatto gia' scritto, e le due copie possono
+*   discordare - basta che la frenata venga interrotta e ripresa. Cosi' invece
+*   il fotogramma e' una FUNZIONE dello stato, e al quadro in cui la scivolata
+*   finisce e' per forza l'ultimo.
+*
+*   LA DIVISIONE SI FA A SOTTRAZIONI, al massimo OMINO_FRENATA_FRAMES-1 giri:
+*   DIVU costerebbe un centinaio di cicli per risparmiare tre confronti, e
+*   soprattutto il ciclo non ha bisogno di sapere quanti fotogrammi ci sono -
+*   si ferma sull'ultimo da solo.
+*   IN: A0 = Player.  DISTRUGGE: nulla.
+AvanzaFrenata:
+	MOVEM.L	D0-D1,-(SP)
+	MOVE.W	bob_RampaCont(A0),D0
+	ADD.W	#FRENATA_QUADRI,D0		; 0..FRENATA_QUADRI: i quadri scivolati
+	MOVEQ	#0,D1
+.conta:
+	CMP.W	#FRENATA_DELAY,D0
+	BLT.S	.scrivi
+	SUB.W	#FRENATA_DELAY,D0
+	ADDQ.W	#1,D1
+	CMP.W	#OMINO_FRENATA_FRAMES-1,D1
+	BLT.S	.conta
+.scrivi:
+	MOVE.W	D1,bob_AnimFrame(A0)
+	MOVEM.L	(SP)+,D0-D1
 	RTS
 
 * AvanzaLancio
 *   Scorre una volta i fotogrammi del lancio e tiene l'ultimo finche' la posa
 *   non viene lasciata, cioe' finche' bob_Cooldown non arriva a zero.
+*
+*   IL PASSO E' DI GRUPPO, non di posa, e lo riscrive questa routine a ogni
+*   quadro, esattamente come AvanzaSalto per i suoi tre gruppi:
+*     0..LANCIO_DA_SCATTO-1    carica, lenta
+*     LANCIO_DA_SCATTO..       scatto, svelto
+*     LANCIO_DA_FINALE..fine   finale, medio
+*   Il passo lo SCEGLIE il fotogramma in cui ci si trova e lo scrive in
+*   bob_AnimDelay PRIMA di qualunque uscita: cosi' chi legge quel campo piu'
+*   tardi trova il passo del gruppo in cui il fotogramma sta adesso, anche
+*   quando il fotogramma e' l'ultimo e la routine esce subito.
 *   IN: A0 = Player.  DISTRUGGE: nulla.
 AvanzaLancio:
-	MOVEM.L	D0,-(SP)
-	MOVE.W	bob_AnimFrame(A0),D0
-	CMP.W	#OMINO_LANCIO_FRAMES-1,D0
+	MOVEM.L	D0-D1,-(SP)
+
+	; ----- il passo del gruppo in cui si trova il fotogramma -----
+	MOVE.W	bob_AnimFrame(A0),D1
+	MOVE.W	#LANCIO_DELAY_CARICA,D0
+	CMP.W	#LANCIO_DA_SCATTO,D1
+	BLT.S	.passoScelto
+	MOVE.W	#LANCIO_DELAY_SCATTO,D0
+	CMP.W	#LANCIO_DA_FINALE,D1
+	BLT.S	.passoScelto
+	MOVE.W	#LANCIO_DELAY_FINALE,D0
+.passoScelto:
+	MOVE.W	D0,bob_AnimDelay(A0)
+
+	CMP.W	#OMINO_LANCIO_FRAMES-1,D1
 	BGE.S	.fine					; gia' sull'ultimo: si tiene
 	ADDQ.W	#1,bob_FrameCont(A0)
 	MOVE.W	bob_FrameCont(A0),D0
-	CMP.W	#LANCIO_DELAY,D0
+	CMP.W	bob_AnimDelay(A0),D0
 	BLT.S	.fine
 	CLR.W	bob_FrameCont(A0)
-	MOVE.W	bob_AnimFrame(A0),D0
-	ADDQ.W	#1,D0
-	MOVE.W	D0,bob_AnimFrame(A0)
+	ADDQ.W	#1,D1					; D1 e' ancora il fotogramma letto in testa:
+	MOVE.W	D1,bob_AnimFrame(A0)	; da li' in giu' nessuno lo tocca
 .fine:
-	MOVEM.L	(SP)+,D0
+	MOVEM.L	(SP)+,D0-D1
+	RTS
+
+* AvanzaArmatura
+*   I primi ARMA_N_FERMO fotogrammi sono l'armatura che si tiene su, gli altri
+*   ARMA_N_VOLO sono i propulsori che spingono. Due cicli dentro lo stesso
+*   foglio, e la meta' la sceglie il MOVIMENTO.
+*
+*   PERCHE' NON BASTA IL WRAP DI DisegnaBOB: `AND (bob_Frames-1)` riparte da 0,
+*   quindi sa ciclare 0..7 e non 4..7; e abbassare bob_Frames a 4 non si puo',
+*   perche' quello stesso campo e' anche il passo di riga del foglio. Percio'
+*   questa posa e' ANIM_ESTERNA: il fotogramma e il contatore sono nostri.
+*
+*   "SI MUOVE" SI LEGGE DA IntentX/IntentY, come il "fermo" di
+*   ScegliPosaPlayer: sono lo spostamento VOLUTO dal player, non quello della
+*   camera. Con l'armatura la Y conta quanto la X, perche' si vola.
+*
+*   IL PASSO LO PORTA bob_AnimDelay, che questa routine riscrive quando cambia
+*   meta': cosi' resta un campo solo a dire "ogni quanti quadri avanza", e il
+*   fermo puo' andare piu' piano del volo.
+*
+*   IN: A0 = Player.  DISTRUGGE: nulla.
+AvanzaArmatura:
+	MOVEM.L	D0-D2,-(SP)
+
+	; ----- quale meta' vuole questo quadro: D1 = primo, D0 = ultimo -----
+	MOVE.W	IntentX,D2
+	OR.W	IntentY,D2
+	BNE.S	.vuoleVolo
+	MOVE.W	#ARMA_DELAY_FERMO,bob_AnimDelay(A0)
+	MOVEQ	#0,D1
+	MOVE.W	#ARMA_DA_VOLO-1,D0
+	BRA.S	.metaScelta
+.vuoleVolo:
+	MOVE.W	#ARMA_DELAY_VOLO,bob_AnimDelay(A0)
+	MOVE.W	#ARMA_DA_VOLO,D1
+	MOVE.W	#OMINO_ARMA_FRAMES-1,D0
+.metaScelta:
+
+	; ----- se il fotogramma non e' in questa meta', ci si mette al suo primo --
+	; Senza, passando da fermo a volo resterebbe nella meta' sbagliata finche'
+	; il ciclo non ci ricapita per caso, e nel frattempo conterebbe col passo
+	; dell'altra.
+	MOVE.W	bob_AnimFrame(A0),D2
+	CMP.W	D2,D1
+	BGT.S	.fuoriMeta				; primo > fotogramma: sta prima
+	CMP.W	D2,D0
+	BGE.S	.dentroMeta				; ultimo >= fotogramma: ci siamo
+.fuoriMeta:
+	MOVE.W	D1,bob_AnimFrame(A0)
+	CLR.W	bob_FrameCont(A0)
+	BRA.S	.fine
+.dentroMeta:
+
+	; ----- il ciclo dentro la meta' -----
+	ADDQ.W	#1,bob_FrameCont(A0)
+	MOVE.W	bob_FrameCont(A0),D2
+	CMP.W	bob_AnimDelay(A0),D2
+	BLT.S	.fine					; non e' ancora ora
+	CLR.W	bob_FrameCont(A0)
+	MOVE.W	bob_AnimFrame(A0),D2
+	ADDQ.W	#1,D2
+	CMP.W	D0,D2
+	BLE.S	.scrivi					; sta ancora entro l'ultimo
+	MOVE.W	D1,D2					; fine della meta': si ricomincia dal primo
+.scrivi:
+	MOVE.W	D2,bob_AnimFrame(A0)
+.fine:
+	MOVEM.L	(SP)+,D0-D2
 	RTS

@@ -96,18 +96,7 @@ AUTOSCROLL_BIT		EQU		8
 	CLR.W	ScrllY
 .keepInputY:
 
-; CALCOLO DIREZIONE DEL PLAYER da ScrllX/ScrllY
-; Indice nella tabella = (ScrllY+1)*3 + (ScrllX+1)
-;            ScrllX:   -1     0     +1
-;   ScrllY=-1:    NW(5)  N(6)  NE(7)
-;   ScrllY= 0:     W(4)  --    E(0)
-;   ScrllY=+1:    SW(3)  S(2)  SE(1)
-; Se siamo fermi (centro tabella) la direzione corrente NON viene
-; modificata: il player conserva l'ultima direzione di movimento
-; (utile per scegliere il giusto sprite "idle" facing).
 	LEA		Player,A0
-	MOVE.w	ScrllY,D0
-	MOVE.w	ScrllX,D1
 
 	; QUI SI SCRIVEVA bob_IsMoving, normalizzato a 0 o 1 da ScrllX/ScrllY.
 	; Non si scrive piu': dal 6 dicembre 2026 quel campo lo possiede la POSA, e
@@ -119,20 +108,14 @@ AUTOSCROLL_BIT		EQU		8
 	; NEGATIVO, che per DisegnaBOB vuol dire ANIM_ESTERNA e inchiodava
 	; l'animazione in tutte le direzioni con una componente negativa.
 
-	ADDQ.w	#1,D0			; d0 = ScrllY+1 (0..2)
-	MULU.w	#3,D0			; d0 = (ScrllY+1)*3 (0,3,6)
-	ADDQ.w	#1,D1			; d1 = ScrllX+1 (0..2)
-	ADD.w	D1,D0			; d0 = indice tabella (0..8)
-
-	LEA		DirLookupTable,A1
-	MOVE.b	(A1,D0.w),D0		; d0.b = direzione (0..7) o 255 se fermo
-
-	CMPI.b	#255,D0
-	BEQ.s	.no_dir_update		; ScrllX=ScrllY=0: mantieni direzione attuale
-
-	AND.w	#$FF,D0			; estendi byte -> word (zero extend)
-	MOVE.w	D0,bob_Direzione(A0)
-.no_dir_update:
+	; LA DIREZIONE NON SI CALCOLA PIU' QUI MA DOPO LA RAMPA, ed e' il 13
+	; dicembre che l'ha spostata. Il motivo e' la frenata: mentre si frena il
+	; verso che conta e' quello in cui si sta ANCORA scivolando, non il tasto
+	; che e' appena stato premuto. Calcolandola prima, girandosi a tutta
+	; velocita' l'omino si ribaltava sul posto nello stesso quadro in cui
+	; cominciava a frenare, cioe' scivolava all'indietro guardando avanti.
+	; Fuori dalla frenata e' lo STESSO conto di prima, perche' il verso che
+	; arriva alla tabella e' lo stesso: vedi la nota la' sotto.
 
 	; ===================== LA RAMPA DEL PASSO =====================
 	; Due velocita': si parte a PASSO_LENTO e dopo RAMPA_QUADRI quadri di
@@ -167,14 +150,44 @@ AUTOSCROLL_BIT		EQU		8
 	MOVE.W	bob_RampaCont(A0),D1	; la rampa come sta adesso
 	TST.W	bob_Grounded(A0)
 	BEQ.S	.rampaInAria
-	TST.W	D0
-	BEQ.S	.rampaAzzera			; fermo
 	CMP.W	bob_RampaDir(A0),D0
-	BNE.S	.rampaAzzera			; girato (o primo quadro dopo l'atterraggio)
+	BEQ.S	.rampaStesso			; stesso verso di prima (0 compreso)
+	TST.W	D0
+	BEQ.S	.rampaMolla				; ha mollato il tasto
+	TST.W	bob_RampaDir(A0)
+	BEQ.S	.rampaAzzera			; non veniva da nessun verso (atterraggio,
+									; o si riparte da fermi): niente da frenare
+	BRA.S	.rampaMolla				; SI E' GIRATO: prima frena nel verso vecchio
+.rampaStesso:
+	TST.W	D0
+	BEQ.S	.rampaAzzera			; fermo da fermo
+	TST.W	D1
+	BPL.S	.rampaSale
+	ADD.W	#RAMPA_QUADRI,D1		; riprende DALLA frenata, non da zero
+.rampaSale:
 	CMP.W	#RAMPA_QUADRI,D1
 	BGE.S	.rampaPronta			; matura: non si conta all'infinito
 	ADDQ.W	#1,D1
 	MOVE.W	D1,bob_RampaCont(A0)
+	BRA.S	.rampaPronta
+.rampaMolla:
+	; Qui ci si arriva per due strade che vogliono la stessa cosa: aver mollato
+	; il tasto, e aver premuto il verso opposto. In tutti e due i casi, se si
+	; stava CORRENDO, prima si frena.
+	TST.W	D1
+	BMI.S	.frenaAvanti			; sta gia' frenando
+	CMP.W	#RAMPA_QUADRI,D1
+	BLT.S	.rampaAzzera			; camminava soltanto: si ferma secco
+	MOVE.W	#-FRENATA_QUADRI,D1		; correva: comincia la frenata
+	BRA.S	.frenaScrivi
+.frenaAvanti:
+	ADDQ.W	#1,D1
+	BEQ.S	.rampaAzzera			; frenata finita: adesso e' davvero fermo,
+									; e se si era girato il verso nuovo entra
+									; qui sotto con D0 come sta
+.frenaScrivi:
+	MOVE.W	D1,bob_RampaCont(A0)
+	MOVE.W	bob_RampaDir(A0),D0		; si continua a scivolare nel verso vecchio
 	BRA.S	.rampaPronta
 .rampaInAria:
 	MOVE.W	#0,bob_RampaDir(A0)		; il contatore NO: resta quello dello stacco
@@ -184,6 +197,36 @@ AUTOSCROLL_BIT		EQU		8
 	MOVE.W	D1,bob_RampaCont(A0)
 	MOVE.W	D0,bob_RampaDir(A0)
 .rampaPronta:
+
+	; ---- LA DIREZIONE, col verso che e' uscito dalla rampa ----
+	; Indice nella tabella = (ScrllY+1)*3 + (verso+1)
+	;            verso:   -1     0     +1
+	;   ScrllY=-1:    NW(5)  N(6)  NE(7)
+	;   ScrllY= 0:     W(4)  --    E(0)
+	;   ScrllY=+1:    SW(3)  S(2)  SE(1)
+	; Se si e' fermi (centro tabella) la direzione NON si tocca: il player
+	; conserva l'ultimo verso di movimento, che e' quello che sceglie la banda
+	; dell'idle.
+	;
+	; IL VERSO E' D0 E NON PIU' ScrllX, ed e' tutta la differenza: fuori dalla
+	; frenata i due valori sono lo stesso numero - nessun ramo della rampa
+	; tocca D0 tranne .frenaScrivi - quindi il conto e' identico a prima;
+	; durante la frenata D0 e' il verso in cui si scivola, che e' quello che
+	; l'omino deve continuare a guardare. D0 qui vale ancora -1/0/+1: la
+	; moltiplicazione per il passo viene dopo.
+	MOVE.W	ScrllY,D3
+	ADDQ.W	#1,D3					; (ScrllY+1), 0..2
+	MULU.W	#3,D3
+	MOVE.W	D0,D2
+	ADDQ.W	#1,D2					; (verso+1), 0..2
+	ADD.W	D2,D3					; indice 0..8
+	LEA		DirLookupTable,A1
+	MOVE.B	(A1,D3.W),D3			; direzione 0..7, oppure 255 se fermo
+	CMPI.B	#255,D3
+	BEQ.S	.no_dir_update
+	AND.W	#$FF,D3					; byte -> word, esteso con zeri
+	MOVE.W	D3,bob_Direzione(A0)
+.no_dir_update:
 	; D1 = la rampa di questo quadro su OGNI percorso. Il passo ne discende e
 	; finisce in bob_Speed: da li' in poi "quanti px sposta questo bob in un
 	; quadro" si legge in un posto solo, player e nemici allo stesso modo.
@@ -192,6 +235,58 @@ AUTOSCROLL_BIT		EQU		8
 	BLT.S	.passoScelto
 	MOVE.W	#PASSO_VELOCE,D2
 .passoScelto:
+
+	; DUE MOMENTI IN CUI IL PLAYER NON SI SPOSTA, e sono la stessa idea:
+	;   l'ATTERRAGGIO da caduta - chi arriva da sopra si accovaccia e si rialza,
+	;     e se scivolasse mentre e' piegato l'atterraggio non peserebbe niente;
+	;   il GIRO - se si muovesse mentre mostra ancora il profilo vecchio
+	;     pattinerebbe, che e' il difetto che la frenata ha appena tolto. Qui
+	;     valgono TUTTI i fotogrammi, non una coda: il giro e' corto e intero.
+	; Tutti e due si riconoscono dal foglio legato (e l'atterraggio anche dal
+	; fotogramma), cioe' dallo stesso stato che legge ScegliPosaPlayer per
+	; sapere quando lasciare la posa: non serve una variabile "sto atterrando"
+	; o "sto girando" da tenere in pari con la posa.
+	; QUI SI LEGGE LO STATO DEL QUADRO PRECEDENTE, perche' la posa di questo
+	; quadro la sceglie ScegliPosaPlayer molto piu' tardi. E' voluto e si paga
+	; UN quadro: il primo del giro il player lo fa ancora di moto, cioe' un
+	; pixel a passo lento. L'atterraggio dura nove quadri e il giro otto.
+	MOVE.L	bob_Gfx(A0),D3
+	CMP.L	#OMINO_LANCIO,D3
+	BEQ.S	.forsePasso
+	CMP.L	#OMINO_GIRO,D3
+	BEQ.S	.inchioda
+	CMP.L	#OMINO_CADUTA,D3
+	BNE.S	.siMuove
+	MOVE.W	bob_AnimFrame(A0),D3
+	CMP.W	#CADUTA_DA_ATTER,D3
+	BLT.S	.siMuove
+.inchioda:
+	MOVEQ	#0,D0					; ne' verso ne' passo
+	MOVE.W	#PASSO_LENTO,D2
+	MOVE.W	D0,bob_RampaCont(A0)	; e la rampa riparte da zero quando si
+	MOVE.W	D0,bob_RampaDir(A0)		; ricomincia a camminare
+	BRA.S	.siMuove
+
+	; IL PASSO DEL LANCIO: qui il movimento non si toglie, SI METTE. Chi tira
+	; sposta il peso in avanti, e per i fotogrammi LANCIO_PASSO_DA..A il player
+	; avanza nel verso in cui guarda anche se il giocatore non preme niente -
+	; il verso lo dice bob_UltimaDirX, che e' lo stesso che sceglie la banda e
+	; che decide da che parte vola la pietra, quindi i tre non possono
+	; discordare.
+	; La rampa si azzera lo stesso: finito il lancio si riparte da passo lento,
+	; non si eredita una corsa che qui non c'e' stata.
+.forsePasso:
+	MOVE.W	bob_AnimFrame(A0),D3
+	CMP.W	#LANCIO_PASSO_DA,D3
+	BLT.S	.siMuove
+	CMP.W	#LANCIO_PASSO_A,D3
+	BGT.S	.siMuove
+	MOVE.W	bob_UltimaDirX(A0),D0
+	MOVE.W	#LANCIO_PASSO,D2
+	MOVE.W	#0,bob_RampaCont(A0)
+	MOVE.W	#0,bob_RampaDir(A0)
+.siMuove:
+
 	MOVE.W	D2,bob_Speed(A0)
 
 	; ScrllX porta il verso E il passo, perche' e' due numeri in uno: lo

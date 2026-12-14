@@ -16,7 +16,8 @@
 # E' SUCCESSO il 6 dicembre 2026 con
 #   IFGT OMINO_LANCIO_FRAMES*LANCIO_DELAY-BULLET_COOLDOWNC
 # in CostGioco.i: BULLET_COOLDOWNC e' definita venti righe piu' sotto, nello
-# stesso file. Il commento accanto a GUARDIA_SALTO_CAMERA descriveva gia' la
+# stesso file. (Quella riga oggi e' `IFGT LANCIO_QUADRI-BULLET_COOLDOWNC`, da
+# quando il lancio ha tre passi di fase: la trappola e' identica.) Il commento accanto a GUARDIA_SALTO_CAMERA descriveva gia' la
 # trappola per esteso, e non e' bastato: una regola scritta in un commento la
 # ricorda chi legge quel commento.
 #

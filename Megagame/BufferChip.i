@@ -92,6 +92,14 @@ OMINO_SALTO_MASK:
 	ds.b	OMINO_SALTO_PLANE_SIZE
 OMINO_LANCIO_MASK:
 	ds.b	OMINO_LANCIO_PLANE_SIZE
+OMINO_CADUTA_MASK:
+	ds.b	OMINO_CADUTA_PLANE_SIZE
+OMINO_GIRO_MASK:
+	ds.b	OMINO_GIRO_PLANE_SIZE
+OMINO_FRENATA_MASK:
+	ds.b	OMINO_FRENATA_PLANE_SIZE
+OMINO_ARMA_MASK:
+	ds.b	OMINO_ARMA_PLANE_SIZE
 
 ; Maschera del NEMICO: i nemici usano lo stesso DisegnaBOB ma un altro sheet,
 ; quindi serve la loro silhouette, non quella dell'omino.

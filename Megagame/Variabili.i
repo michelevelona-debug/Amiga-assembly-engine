@@ -664,7 +664,16 @@ POSA_CAMMINO	EQU		1
 POSA_CORSA		EQU		2
 POSA_SALTO		EQU		3
 POSA_LANCIO		EQU		4
-POSE_N			EQU		5
+; L'ARMATURA. La posa c'e' e il foglio e' in chip, ma AL 8 DICEMBRE 2026 NON LA
+; SCEGLIE ANCORA NESSUNO: manca la modalita' di volo e manca il raccogliere
+; l'armatura. E' dichiarata qui perche' il foglio e la sua maschera sono una
+; coppia e stanno in una voce sola, e separare le due consegne vorrebbe dire
+; tenere i due nomi in due posti per un giro.
+POSA_ARMATURA	EQU		5
+POSA_CADUTA		EQU		6
+POSA_GIRO		EQU		7
+POSA_FRENATA	EQU		8
+POSE_N			EQU		9
 
 	cnop	0,4					; le voci portano LONG: la tabella parte allineata
 TabPose:
@@ -675,9 +684,27 @@ TabPose:
 	dc.l	OMINO_CORSA, OMINO_CORSA_MASK
 	dc.w	OMINO_CORSA_FRAMES, OMINO_CORSA_BANDE, CORSA_DELAY, 1
 	dc.l	OMINO_SALTO, OMINO_SALTO_MASK
-	dc.w	OMINO_SALTO_FRAMES, OMINO_SALTO_BANDE, SALTO_DELAY, ANIM_ESTERNA
+	dc.w	OMINO_SALTO_FRAMES, OMINO_SALTO_BANDE, SALTO_DELAY_STACCO, ANIM_ESTERNA
 	dc.l	OMINO_LANCIO, OMINO_LANCIO_MASK
-	dc.w	OMINO_LANCIO_FRAMES, OMINO_LANCIO_BANDE, LANCIO_DELAY, ANIM_ESTERNA
+	dc.w	OMINO_LANCIO_FRAMES, OMINO_LANCIO_BANDE, LANCIO_DELAY_CARICA, ANIM_ESTERNA
+	dc.l	OMINO_ARMA, OMINO_ARMA_MASK
+	dc.w	OMINO_ARMA_FRAMES, OMINO_ARMA_BANDE, ARMA_DELAY_VOLO, ANIM_ESTERNA
+; POSA_CADUTA: due gruppi, nessun ciclo, il fotogramma lo guida AvanzaCaduta.
+	dc.l	OMINO_CADUTA, OMINO_CADUTA_MASK
+	dc.w	OMINO_CADUTA_FRAMES, OMINO_CADUTA_BANDE, CADUTA_DELAY, ANIM_ESTERNA
+; POSA_GIRO: scorre una volta sola e tiene l'ultimo, come il lancio, ma la
+; BANDA qui vuol dire una cosa diversa da tutte le altre pose - e' il verso di
+; ARRIVO, non quello che l'omino sta mostrando adesso. Il fotogramma lo guida
+; AvanzaGiro.
+	dc.l	OMINO_GIRO, OMINO_GIRO_MASK
+	dc.w	OMINO_GIRO_FRAMES, OMINO_GIRO_BANDE, GIRO_DELAY, ANIM_ESTERNA
+; POSA_FRENATA: i quadri di scivolata dopo la corsa. Il passo che sta qui NON
+; lo usa nessuno - AvanzaFrenata ricava il fotogramma dai quadri gia'
+; scivolati, che bob_RampaCont tiene gia', e non da un contatore - ma la voce
+; vuole un valore e FRENATA_DELAY e' quello giusto da scriverci: e' il passo
+; che quel fotogramma segue davvero.
+	dc.l	OMINO_FRENATA, OMINO_FRENATA_MASK
+	dc.w	OMINO_FRENATA_FRAMES, OMINO_FRENATA_BANDE, FRENATA_DELAY, ANIM_ESTERNA
 TabPoseFine:
 ; La tabella e' lunga quanto dice POSE_N, se no ApplicaPosa legge oltre la fine
 ; con un indice valido e non se ne accorge nessuno.
@@ -709,6 +736,15 @@ DirectionDeltas:
 	dc.w	-1, -1	; 5 = NW
 	dc.w	 0, -1	; 6 = N
 	dc.w	 1, -1	; 7 = NE
+DirectionDeltasFine:
+; LA TABELLA E' LUNGA QUANTO DICE OTTANTI_N, e qui si puo' controllare davvero:
+; OTTANTI_N dimensiona le bande del foglio del nemico e di quello dell'armatura,
+; e se un giorno a questa tabella si aggiungesse una riga senza alzare quel
+; numero i due fogli perderebbero una banda in silenzio. Quattro byte a riga
+; (due word, dx e dy).
+	IFNE	(DirectionDeltasFine-DirectionDeltas)/4-OTTANTI_N
+GUARDIA_OTTANTI_N	EQU		1/0
+	ENDC
 
 	EVEN
 ; ----- Punteggio -----

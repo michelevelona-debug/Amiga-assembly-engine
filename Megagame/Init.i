@@ -187,7 +187,7 @@ InitPietra:
 *   dal 15 novembre lo e' anche fra omino e nemico, che hanno altezze diverse.
 BuildBobMasks:
 	MOVEM.L	D2/A0-A1,-(SP)
-	; SETTE FOGLI, e le chiamate sono BSR.W e non piu' BSR.S: ogni voce e' una
+	; UNDICI FOGLI, e le chiamate sono BSR.W e non piu' BSR.S: ogni voce e' una
 	; ventina di byte e con sette la prima disterebbe oltre 120 dal bersaglio,
 	; cioe' a un soffio dai 127 di un salto corto. Qui si gira una volta al
 	; boot: due byte in piu' per chiamata non li sente nessuno, un
@@ -211,6 +211,22 @@ BuildBobMasks:
 	LEA		OMINO_LANCIO,A1
 	LEA		OMINO_LANCIO_MASK,A0
 	MOVE.L	#OMINO_LANCIO_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
+	LEA		OMINO_CADUTA,A1
+	LEA		OMINO_CADUTA_MASK,A0
+	MOVE.L	#OMINO_CADUTA_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
+	LEA		OMINO_GIRO,A1
+	LEA		OMINO_GIRO_MASK,A0
+	MOVE.L	#OMINO_GIRO_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
+	LEA		OMINO_FRENATA,A1
+	LEA		OMINO_FRENATA_MASK,A0
+	MOVE.L	#OMINO_FRENATA_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
+	LEA		OMINO_ARMA,A1
+	LEA		OMINO_ARMA_MASK,A0
+	MOVE.L	#OMINO_ARMA_PLANE_SIZE,D2
 	BSR.W	BuildBobMask
 	LEA		NEMICO,A1
 	LEA		NEMICO_MASK,A0

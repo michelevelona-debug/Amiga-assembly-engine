@@ -234,9 +234,13 @@ GamePalHi:
 	; in Tiles, Omino32, Nemico32 e Pietra. Derivati da FALO_C*_RGB.
 	dc.w 	$0198,$000f,$019a,FALO_C1_HI,$019c,FALO_C2_HI,$019e,FALO_C3_HI
 	dc.w 	$01a0,$0620,$01a2,$0e52,$01a4,$0a52,$01a6,$0fca
-	dc.w 	$01a8,$0000,$01aa,$0444,$01ac,$0555,$01ae,$0666
-	dc.w 	$01b0,$0777,$01b2,$0888,$01b4,$0999,$01b6,$0aaa
-	dc.w 	$01b8,$0ccc,$01ba,$0ddd,$01bc,$0eee,$01be,$0fff
+	; COLOR21/22/23/26/28/29 = la rampa del PERSONAGGIO, con la stessa misura
+	; che aveva scelto le tre del falo': nessun pixel dell'arte a 5 piani le
+	; usava. 24, 25 e 27 restano i grigi della pietra; 30 e 31 restano liberi.
+	; Derivati da OMINO_C*_RGB in CostDisplay.i.
+	dc.w 	$01a8,$0000,$01aa,OMINO_C1_HI,$01ac,OMINO_C2_HI,$01ae,OMINO_C3_HI
+	dc.w 	$01b0,$0777,$01b2,$0888,$01b4,OMINO_C4_HI,$01b6,$0aaa
+	dc.w 	$01b8,OMINO_C5_HI,$01ba,OMINO_C6_HI,$01bc,$0eee,$01be,$0fff
 	; ----- Blocco 2: nibble BASSI (LOCT=1) -----
 	dc.w	$0106,BPLCON3_LOCT1		; BPLCON3 = LOCT=1
 GamePalLo:
@@ -257,9 +261,10 @@ GamePalLo:
 	; COLOR13/14/15: nibble bassi delle stesse tre tinte del falo'.
 	dc.w 	$0198,$000f,$019a,FALO_C1_LO,$019c,FALO_C2_LO,$019e,FALO_C3_LO
 	dc.w 	$01a0,$0620,$01a2,$0e52,$01a4,$0a52,$01a6,$0fca
-	dc.w 	$01a8,$0000,$01aa,$0444,$01ac,$0555,$01ae,$0666
-	dc.w 	$01b0,$0777,$01b2,$0888,$01b4,$0999,$01b6,$0aaa
-	dc.w 	$01b8,$0ccc,$01ba,$0ddd,$01bc,$0eee,$01be,$0fff
+	; COLOR21/22/23/26/28/29: nibble bassi della stessa rampa del personaggio.
+	dc.w 	$01a8,$0000,$01aa,OMINO_C1_LO,$01ac,OMINO_C2_LO,$01ae,OMINO_C3_LO
+	dc.w 	$01b0,$0777,$01b2,$0888,$01b4,OMINO_C4_LO,$01b6,$0aaa
+	dc.w 	$01b8,OMINO_C5_LO,$01ba,OMINO_C6_LO,$01bc,$0eee,$01be,$0fff
 
 	; ----- BANCO 1: i colori 32..63, LO SFONDO NOTTURNO -----
 	; Il valore di ogni voce e' il banco 0 dimezzato, e le voci le riempie
@@ -573,6 +578,55 @@ OMINO_LANCIO:
 OMINO_LANCIO_FINE:
 	IFNE	(OMINO_LANCIO_FINE-OMINO_LANCIO)-OMINO_LANCIO_PLANE_SIZE*5
 GUARDIA_OMINO_LANCIO_RAW	EQU		1/0
+	ENDC
+
+; LA CADUTA, foglio suo: il salto in volo e' un balzo e cicla, e su una caduta
+; mostrava il corpo raggomitolato a mezz'aria. Qui c'e' la posa che scende
+; dritta, una sola, e le tre dell'atterraggio.
+OMINO_CADUTA:
+	incbin	"grafica/OminoCaduta.raw"
+OMINO_CADUTA_FINE:
+	IFNE	(OMINO_CADUTA_FINE-OMINO_CADUTA)-OMINO_CADUTA_PLANE_SIZE*5
+GUARDIA_OMINO_CADUTA_RAW	EQU		1/0
+	ENDC
+
+; IL GIRO, cioe' il cambio di verso. La banda e' il verso di ARRIVO e il foglio
+; porta la transizione intera: nel fotogramma 0 della banda DX l'omino guarda
+; ancora a sinistra. Al 13 dicembre 2026 QUESTO FOGLIO E' UN SEGNAPOSTO
+; numerato - l'arte vera e' una GIF che non c'e' ancora - e serve a provare la
+; meccanica: il blocco del movimento, l'aggancio con idle e cammino, il giro
+; che parte in coda alla frenata. Quando arriva la GIF lo rifa'
+; `py tools\omino-da-gif.py OminoGiro.raw` e qui non cambia niente.
+OMINO_GIRO:
+	incbin	"grafica/OminoGiro.raw"
+OMINO_GIRO_FINE:
+	IFNE	(OMINO_GIRO_FINE-OMINO_GIRO)-OMINO_GIRO_PLANE_SIZE*5
+GUARDIA_OMINO_GIRO_RAW	EQU		1/0
+	ENDC
+
+; LA FRENATA: la scivolata dopo la corsa. Quattro fotogrammi per due bande, e
+; la banda qui vuol dire quello che vuol dire quasi sempre - il verso in cui
+; l'omino sta andando - perche' frenando non si gira.
+; NESSUN cnop, come gli altri otto fogli del player: questi sheet li legge il
+; BLITTER, non il DMA di display, e ogni OMINO_*_PLANE_SIZE e' multiplo di 8
+; (SHEET_W/8 fa 24 o 48 byte per riga, per 96 o 192 righe), quindi la catena
+; resta allineata da sola. Metterlo solo qui sarebbe l'unica eccezione fra
+; nove voci uguali.
+OMINO_FRENATA:
+	incbin	"grafica/OminoFrenata.raw"
+OMINO_FRENATA_FINE:
+	IFNE	(OMINO_FRENATA_FINE-OMINO_FRENATA)-OMINO_FRENATA_PLANE_SIZE*5
+GUARDIA_OMINO_FRENATA_RAW	EQU		1/0
+	ENDC
+
+; L'ARMATURA IN MOVIMENTO: otto fotogrammi per OTTO BANDE, perche' vola senza
+; gravita' e si muove davvero in tutte le direzioni. Le bande sono in ordine di
+; ottante come quelle del nemico, non DX/SX/GIU come gli altri fogli del player.
+OMINO_ARMA:
+	incbin	"grafica/OminoArmatura.raw"
+OMINO_ARMA_FINE:
+	IFNE	(OMINO_ARMA_FINE-OMINO_ARMA)-OMINO_ARMA_PLANE_SIZE*5
+GUARDIA_OMINO_ARMA_RAW	EQU		1/0
 	ENDC
 
 NEMICO:

@@ -80,6 +80,21 @@ Proiettile:
 	TST.W	Player+bob_Cooldown
 	BNE.W	.save_fire
 
+	; SI LANCIA SOLO DA FERMI, E A TERRA. Fino al 14 dicembre si poteva tirare
+	; camminando, correndo e a mezz'aria: la posa del lancio scattava lo stesso
+	; e per tutto il cooldown copriva cammino e corsa, quindi l'omino scivolava
+	; in posa di tiro. Adesso il gesto e' un tiro vero - carica, braccio sopra
+	; la testa, rilascio - e vuole che i piedi siano per terra e fermi.
+	; "FERMO" E' IntentX, non ScrllX: e' lo spostamento VOLUTO dal player, lo
+	; stesso su cui ScegliPosaPlayer decide fra idle e cammino. Chi sta
+	; frenando non e' fermo, e infatti non puo' tirare.
+	; L'ORDINE REGGE: Proiettile gira dopo LeggiJoystick, quindi IntentX e'
+	; gia' quello di questo quadro, non quello di ieri.
+	TST.W	IntentX
+	BNE.W	.save_fire
+	TST.W	Player+bob_Grounded
+	BEQ.W	.save_fire
+
 	; --- SPAWN! ---
 	; Il proiettile nasce col proprio CENTRO sul centro del player. I due
 	; mezzi-fotogrammi vengono da bob_Larghezza/bob_Altezza invece che da un
@@ -116,6 +131,17 @@ Proiettile:
 	MOVE.W	#1,bob_Active(A2)
 	MOVE.W	#PIETRA_RAGGIO,bob_TTL(A2)	; gittata residua, in PIXEL
 	MOVE.W	#BULLET_COOLDOWNC,Player+bob_Cooldown
+	; L'ANIMAZIONE RIPARTE DA CAPO A OGNI TIRO, e queste due righe servono per
+	; un caso solo: tirare di nuovo mentre la posa del lancio e' ANCORA quella
+	; legata. Li' ApplicaPosa non azzera niente - il foglio non cambia, e
+	; azzerare solo al cambio e' quello che tiene in piedi l'atterraggio e il
+	; giro - quindi senza queste il secondo tiro partirebbe dall'ultimo
+	; fotogramma: l'omino tira senza rifare il gesto e, dal 14 dicembre, senza
+	; fare il passo avanti, perche' quello sta sui fotogrammi 1 e 2.
+	; Il difetto c'era gia' col cooldown a 10; si vedeva meno perche' fra due
+	; tiri la posa faceva in tempo a passare per l'idle.
+	MOVE.W	#0,Player+bob_AnimFrame
+	MOVE.W	#0,Player+bob_FrameCont
 	LEA		SfxSparo,A0
 	BSR.W	PlaySfx
 	BRA.W	.save_fire
