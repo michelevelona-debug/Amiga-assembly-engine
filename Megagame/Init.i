@@ -187,7 +187,7 @@ InitPietra:
 *   dal 15 novembre lo e' anche fra omino e nemico, che hanno altezze diverse.
 BuildBobMasks:
 	MOVEM.L	D2/A0-A1,-(SP)
-	; UNDICI FOGLI, e le chiamate sono BSR.W e non piu' BSR.S: ogni voce e' una
+	; QUATTORDICI FOGLI, e le chiamate sono BSR.W e non piu' BSR.S: ogni voce e' una
 	; ventina di byte e con sette la prima disterebbe oltre 120 dal bersaglio,
 	; cioe' a un soffio dai 127 di un salto corto. Qui si gira una volta al
 	; boot: due byte in piu' per chiamata non li sente nessuno, un
@@ -228,6 +228,14 @@ BuildBobMasks:
 	LEA		OMINO_ARMA_MASK,A0
 	MOVE.L	#OMINO_ARMA_PLANE_SIZE,D2
 	BSR.W	BuildBobMask
+	LEA		OMINO_ARMAGIRO,A1
+	LEA		OMINO_ARMAGIRO_MASK,A0
+	MOVE.L	#OMINO_ARMAGIRO_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
+	LEA		ARMA_POSATA,A1
+	LEA		ARMA_POSATA_MASK,A0
+	MOVE.L	#ARMA_POSATA_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
 	LEA		NEMICO,A1
 	LEA		NEMICO_MASK,A0
 	MOVE.L	#NEMICO_PLANE_SIZE,D2
@@ -235,6 +243,10 @@ BuildBobMasks:
 	LEA		PIETRA,A1
 	LEA		PIETRA_MASK,A0
 	MOVE.L	#PIETRA_PLANE_SIZE,D2
+	BSR.W	BuildBobMask
+	LEA		LASER,A1
+	LEA		LASER_MASK,A0
+	MOVE.L	#LASER_PLANE_SIZE,D2
 	BSR.W	BuildBobMask
 	; Il falo' NON e' qui: il suo sheet non esiste su disco, lo costruisce
 	; BuildFaloSheet al boot, e la sua maschera si fa li' subito dopo. Vedi il

@@ -42,6 +42,12 @@ SuonoPassi:
 .non_a_terra:
 
 	; ----- passi mentre cammina -----
+	; L'ARMATURA NON CAMMINA, vola: senza questo controllo ogni spostamento
+	; di lato suonerebbe come un passo, perche' vola in 8 direzioni e qui
+	; sotto in 8 direzioni basta il movimento. L'appoggio, nel blocco sopra,
+	; suona anche con l'armatura: e' un tonfo vero.
+	CMP.W	#ARMA_INDOSSATA,ArmaMappa
+	BEQ.S	.fermo
 	TST.W	GravityOn
 	BEQ.S	.controlla_moto			; 8 direzioni: niente salto, niente requisito
 	TST.W	Player+bob_Grounded

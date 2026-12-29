@@ -364,11 +364,42 @@ UpNow:			dc.w	0		; tasto SU/salto premuto in questo frame
 ; prima del lookup della direzione: premere giu' non faceva assolutamente
 ; niente. Adesso seleziona l'idle rivolto allo schermo. Simmetrico a UpNow,
 ; scritto negli stessi due punti (bit 0 del joystick e arrow_dn) e azzerato in
-; testa a LeggiJoystick. Non ha un DownPrev: non serve un fronte, serve lo
-; stato, perche' la posa si sceglie da capo a ogni quadro.
+; testa a LeggiJoystick. Alla POSA basta lo stato, perche' la si sceglie da
+; capo a ogni quadro; all'ARMATURA serve il fronte, e per lei c'e' DownPrev.
 DownNow:		dc.w	0		; tasto GIU' premuto in questo frame
 UpPrev:			dc.w	0		; stato del tasto SU nel frame precedente (per il fronte)
+; Il tasto GIU' al quadro prima, per il fronte con cui si prende e si lascia
+; l'armatura: con lo stato, lasciata l'armatura col tasto ancora giu' la si
+; riprenderebbe al quadro dopo. Come UpPrev, lo aggiorna chi lo legge, cioe'
+; ControllaArmatura, su ogni percorso.
+DownPrev:		dc.w	0
 GravityOn:		dc.w	1		; 1 = platform (gravita'), 0 = movimento 8 direzioni (toggle col tasto G)
+
+; ----- L'armatura -----
+; IN QUALE MAPPA STA L'ARMATURA POSATA, oppure ARMA_INDOSSATA quando la indossa
+; il player. Il DOVE, dentro quella mappa, e' bob_WorldX/Y di BobArma.
+; E' GLOBALE E NON UN CAMPO DELLA STRUCT, ed e' una scelta fatta con la regola 6
+; davanti: l'armatura e' un oggetto solo che passa fra due bob - BobArma
+; quando e' posata, il Player quando e' indossata - e il valore che dice
+; "indossata" non e' lo stato di nessuno dei due bob da solo. Un secondo bob
+; che avesse bisogno di sapere la sua mappa non e' in vista: i nemici, quando
+; avranno una mappa, si rimetteranno con una scansione al cambio di mappa come
+; il falo', che e' il piano scritto in testa a EseguiPassaggio.
+; Nasce a ARMA_INDOSSATA e non a un indice di mappa: la scrive InitArmatura al
+; boot, e se un giorno quella chiamata saltasse il player partirebbe vestito
+; d'armatura, che si vede al primo quadro. Con un indice l'armatura starebbe
+; in una mappa a caso con un bob mai inizializzato, e non lo si vedrebbe.
+ArmaMappa:		dc.w	ARMA_INDOSSATA
+; La partenza deve essere una mappa che esiste. La guardia sta QUI e non
+; accanto alle EQU dell'armatura in CostGioco.i: MAPPE_N viene da CostMappe.i,
+; che Gioco.s include dopo CostGioco.i, e una IF non vede le EQU che vengono
+; dopo.
+	IFGE	ARMA_PARTENZA_MAPPA-MAPPE_N
+ERRORE_ARMA_PARTENZA_MAPPA_INESISTENTE	EQU		1/0
+	ENDC
+	IFLT	ARMA_PARTENZA_MAPPA
+ERRORE_ARMA_PARTENZA_MAPPA_NEGATIVA	EQU		1/0
+	ENDC
 
 ; Risultato del clip verticale, calcolato in testa a DisegnaBOB e consumato
 ; piu' sotto nella stessa chiamata. NON le setta piu' nessun chiamante: prima
@@ -419,6 +450,16 @@ FaloAnimDelay:	dc.w	0			; contatore frame per animazione (incrementa ogni VBL)
 ; bob_Damage) e non ha piu' variabili proprie.
 ; Stato dell'INPUT, non di un'entita': resta qui.
 FirePrev:		dc.w	0		; stato fire al frame precedente (per edge-detect)
+; Il FRONTE del fuoco: 1 nel solo quadro in cui il pulsante o la barra passano
+; da su a giu'. Lo scrive Proiettile, che e' chi legge il fuoco, e lo legge
+; AggiornaLaser, che gira subito dopo. Stato dell'INPUT come FirePrev, quindi
+; qui.
+FuocoFronte:	dc.w	0
+; La finestra d'impatto di ColpisciNemici, per UNA chiamata: la mette chi
+; chiama, subito prima della BSR. Appunti di lavoro come BobGeo*, non stato di
+; nessuno: la pietra ci mette BULLET_HIT_DIST, il laser LASER_COLPO_DX/DY.
+ColpoSogliaX:	dc.w	0
+ColpoSogliaY:	dc.w	0
 
 	EVEN
 ; ----- SfxStructure per i 4 effetti sonori (passate a _mt_playfx) -----
@@ -664,16 +705,18 @@ POSA_CAMMINO	EQU		1
 POSA_CORSA		EQU		2
 POSA_SALTO		EQU		3
 POSA_LANCIO		EQU		4
-; L'ARMATURA. La posa c'e' e il foglio e' in chip, ma AL 8 DICEMBRE 2026 NON LA
-; SCEGLIE ANCORA NESSUNO: manca la modalita' di volo e manca il raccogliere
-; l'armatura. E' dichiarata qui perche' il foglio e la sua maschera sono una
-; coppia e stanno in una voce sola, e separare le due consegne vorrebbe dire
-; tenere i due nomi in due posti per un giro.
+; L'ARMATURA. Dal 20 dicembre 2026 la sceglie ScegliPosaArmatura, chiamata da
+; ScegliPosaPlayer PRIMA di ogni altra posa quando ArmaMappa vale
+; ARMA_INDOSSATA: la si prende e la si lascia col tasto GIU' (ControllaArmatura,
+; in Armatura.i). Le bande sono in ordine di ottante, come per il nemico.
 POSA_ARMATURA	EQU		5
 POSA_CADUTA		EQU		6
 POSA_GIRO		EQU		7
 POSA_FRENATA	EQU		8
-POSE_N			EQU		9
+; IL GIRO DELL'ARMATURA, intero fra i due profili o mezzo fra un profilo e il
+; fronte. Lo sceglie e lo guida ScegliPosaArmatura.
+POSA_ARMA_GIRO	EQU		9
+POSE_N			EQU		10
 
 	cnop	0,4					; le voci portano LONG: la tabella parte allineata
 TabPose:
@@ -705,6 +748,11 @@ TabPose:
 ; che quel fotogramma segue davvero.
 	dc.l	OMINO_FRENATA, OMINO_FRENATA_MASK
 	dc.w	OMINO_FRENATA_FRAMES, OMINO_FRENATA_BANDE, FRENATA_DELAY, ANIM_ESTERNA
+; POSA_ARMA_GIRO: come POSA_GIRO, la banda e' il verso di ARRIVO e il
+; fotogramma lo guida AvanzaGiro; ma qui il giro puo' partire dal fotogramma
+; del fronte e fermarsi li', e dove si ferma lo decide ScegliPosaArmatura.
+	dc.l	OMINO_ARMAGIRO, OMINO_ARMAGIRO_MASK
+	dc.w	OMINO_ARMAGIRO_FRAMES, OMINO_ARMAGIRO_BANDE, ARMA_GIRO_DELAY, ANIM_ESTERNA
 TabPoseFine:
 ; La tabella e' lunga quanto dice POSE_N, se no ApplicaPosa legge oltre la fine
 ; con un indice valido e non se ne accorge nessuno.

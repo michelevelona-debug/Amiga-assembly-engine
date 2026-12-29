@@ -100,6 +100,10 @@ OMINO_FRENATA_MASK:
 	ds.b	OMINO_FRENATA_PLANE_SIZE
 OMINO_ARMA_MASK:
 	ds.b	OMINO_ARMA_PLANE_SIZE
+OMINO_ARMAGIRO_MASK:
+	ds.b	OMINO_ARMAGIRO_PLANE_SIZE	; il giro dell'armatura
+ARMA_POSATA_MASK:
+	ds.b	ARMA_POSATA_PLANE_SIZE	; l'armatura posata (BobArma)
 
 ; Maschera del NEMICO: i nemici usano lo stesso DisegnaBOB ma un altro sheet,
 ; quindi serve la loro silhouette, non quella dell'omino.
@@ -112,6 +116,9 @@ NEMICO_MASK:
 ; dimensione del piano come parametro invece di leggerla da una EQU globale.
 PIETRA_MASK:
 	ds.b	PIETRA_PLANE_SIZE	; 1 plane mask (stesso pitch di PIETRA)
+; Maschera del LASER dell'armatura, fatta come quella della pietra.
+LASER_MASK:
+	ds.b	LASER_PLANE_SIZE	; 1 plane mask (stesso pitch di LASER)
 
 ; FALO' - spritesheet a 5 piani, piu' la sua maschera
 ; Sta qui e non fra i dati inizializzati perche' e' tutto costruito al boot:

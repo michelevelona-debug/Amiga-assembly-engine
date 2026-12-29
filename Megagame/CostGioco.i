@@ -32,6 +32,29 @@ PIETRA_SHEET_H        EQU     PIETRA_H*PIETRA_BANDE				; righe del file
 PIETRA_BYTES_PER_ROW  EQU     PIETRA_SHEET_W/8			; 32 byte per riga
 PIETRA_PLANE_SIZE     EQU     PIETRA_BYTES_PER_ROW*PIETRA_SHEET_H	; 512 byte/piano
 
+; IL LASER DELL'ARMATURA (29 dicembre 2026): 16x16 come la pietra, che e' il
+; massimo che Michele vuole per un colpo. I primi LASER_N_CARICA fotogrammi
+; sono la carica di energia sulla punta della mano, gli altri il raggio, che
+; cicla. Due bande, BANDA_DX e BANDA_SX: il raggio va solo di lato, e la
+; banda vuol dire quello che vuol dire nei fogli dell'omino. L'arte la fa
+; tools/laser.py, la geometria DISCENDE da qui come per la pietra.
+; Non cicla con il wrap di DisegnaBOB - la carica scorre una volta, il raggio
+; cicla da LASER_N_CARICA in su - quindi il fotogramma lo guida Laser.i
+; (ANIM_ESTERNA) e i fotogrammi non devono essere potenza di 2.
+LASER_W				EQU		16
+LASER_H				EQU		16
+LASER_FRAMES		EQU		6				; 2 di carica + 4 di raggio
+LASER_BANDE			EQU		2
+LASER_SHEET_W		EQU		(LASER_W/16+1)*2*LASER_FRAMES*8
+LASER_SHEET_H		EQU		LASER_H*LASER_BANDE
+LASER_PLANE_SIZE	EQU		(LASER_SHEET_W/8)*LASER_SHEET_H	; 768 byte/piano
+	IFNE	16-(16/LASER_BANDE)*LASER_BANDE
+ERRORE_LASER_BANDE_NON_POT2		EQU		1/0
+	ENDC
+	IFLE	LASER_BANDE-BANDA_SX
+ERRORE_LASER_SENZA_BANDA_SX		EQU		1/0
+	ENDC
+
 ; MAPPA_COLS / MAPPA_ROWS sono definite PIU' SU (prima di SFONDO_PITCH, che
 ; ora ne discende). Qui restano solo le costanti che dipendono da loro.
 BUFFER_COLS			EQU		MAPPA_COLS		; Path B: il buffer contiene TUTTA la mappa
@@ -400,6 +423,19 @@ ARMA_DELAY_FERMO	EQU		8			; l'armatura che si tiene su, piu' calma
 	IFLT	ARMA_DELAY_FERMO-ARMA_DELAY_VOLO
 ERRORE_ARMA_FERMO_PIU_SVELTO_DEL_VOLO	EQU		1/0
 	ENDC
+; IL GIRO DELL'ARMATURA: OMINO_ARMAGIRO_FRAMES fotogrammi a ARMA_GIRO_DELAY
+; quadri l'uno, e per tutta la loro durata l'armatura NON SI SPOSTA IN
+; ORIZZONTALE - stessa scelta e stesso blocco di LeggiJoystick del giro
+; dell'omino (Michele, 20 dicembre): se volasse mentre mostra ancora il
+; profilo vecchio andrebbe all'indietro. Su e giu' restano liberi.
+; DUE QUADRI come il giro dell'omino, e per lo stesso motivo: sono quadri in
+; cui il comando orizzontale non risponde. Il giro intero sono 5*2 = 10
+; quadri, il mezzo giro fra profilo e fronte 3*2 = 6. E' la manopola da
+; toccare se l'armatura risultasse lenta a girarsi.
+ARMA_GIRO_DELAY		EQU		2
+	IFLE	ARMA_GIRO_DELAY
+ERRORE_ARMA_GIRO_DELAY_NULLO		EQU		1/0
+	ENDC
 	IFGE	CORSA_DELAY-CAMM_DELAY
 ERRORE_CORSA_NON_PIU_VELOCE_DEL_CAMMINO		EQU		1/0
 	ENDC
@@ -577,6 +613,76 @@ BULLET_DEBUG		EQU		0
 BULLET_DEBUG_X		EQU		160
 BULLET_DEBUG_Y		EQU		80
 
+; ===================== IL LASER DELL'ARMATURA =====================
+; Le scelte sono di Michele (29 dicembre 2026): con l'armatura il pulsante del
+; joystick o la barra spaziatrice sparano un laser; prima un paio di
+; fotogrammi di carica sulla punta della mano, poi il raggio, animato, solo a
+; destra o a sinistra (l'ultimo verso orizzontale, come la pietra); un colpo
+; per pressione, e uno solo alla volta. Lo fa Laser.i.
+; LA CARICA: LASER_N_CARICA fotogrammi a LASER_DELAY_CARICA quadri l'uno,
+; cioe' 6 quadri fra il tasto e il raggio. Durante la carica il colpo resta
+; sulla mano e segue l'armatura; il verso e' quello del momento del tasto.
+LASER_N_CARICA		EQU		2
+LASER_DELAY_CARICA	EQU		3
+LASER_DELAY_RAGGIO	EQU		2			; i fotogrammi del raggio, che cicla
+; IL VOLO: LASER_PASSO px per quadro, dritto. SOTTO I 16 e non per gusto: la
+; fine del volo si decide sondando UNA tile sotto il centro del colpo a ogni
+; quadro, e con un passo da 16 in su il colpo potrebbe scavalcare un muro largo
+; una tile senza mai averci il centro dentro. La gittata e' la stessa della
+; pietra, 16 tile.
+LASER_PASSO			EQU		8
+LASER_GITTATA		EQU		16*16		; px
+LASER_DANNO			EQU		2			; come la pietra; e' una manopola sua
+; I quadri prima di poter sparare di nuovo, contati dal tasto. Il colpo e' uno
+; alla volta comunque: questa attesa conta solo quando il raggio prende
+; qualcosa subito.
+LASER_ATTESA		EQU		12
+; LA BOCCA: il punto da cui esce il colpo, nella cella dell'armatura RIVOLTA A
+; DESTRA. Di profilo e' un pixel oltre la punta della mano, di fronte cade
+; sulla mano destra; a sinistra si specchia con OMINO_W, perche' l'asse
+; dell'armatura e' OMINO_W-1. Sono numeri dell'ARTE: tools/laser.py li
+; controlla sui fotogrammi C64 e si ferma se la mano non e' li'.
+LASER_BOCCA_X		EQU		25
+LASER_BOCCA_Y		EQU		21
+; Gli spostamenti del colpo rispetto all'angolo dell'armatura, DERIVATI: il
+; centro del colpo sulla bocca, e lo specchio per il verso sinistro.
+LASER_DX_DESTRA		EQU		LASER_BOCCA_X-LASER_W/2
+LASER_DX_SINISTRA	EQU		OMINO_W-LASER_W-LASER_DX_DESTRA
+LASER_DY			EQU		LASER_BOCCA_Y-LASER_H/2
+; LA FINESTRA D'IMPATTO: il raggio prende un nemico quando la sua parte
+; VISIBILE ne tocca il riquadro. Non e' quella della pietra (BULLET_HIT_DIST,
+; 10 px fra i centri) e non per gusto: in piedi sullo stesso pavimento il
+; centro del raggio sta 11 px sopra quello di un nemico alto due tile, e con la
+; soglia della pietra il colpo gli passerebbe sopra la testa. ColpisciNemici
+; misura la distanza fra i CENTRI, quindi la soglia e' la somma delle due
+; meta': il riquadro del nemico e, del raggio, tutta la cella in larghezza e
+; LASER_SPESSORE righe a meta' altezza. Questi due sono numeri dell'ARTE, e
+; tools/laser.py li controlla sui fotogrammi.
+LASER_SPESSORE		EQU		6
+LASER_COLPO_DX		EQU		(NEMICO_COLL_W+LASER_W)/2
+LASER_COLPO_DY		EQU		(NEMICO_COLL_H+LASER_SPESSORE)/2
+	IFLE	LASER_N_CARICA
+ERRORE_LASER_SENZA_CARICA			EQU		1/0
+	ENDC
+	IFGE	LASER_N_CARICA-LASER_FRAMES
+ERRORE_LASER_SENZA_RAGGIO			EQU		1/0
+	ENDC
+	IFLE	LASER_DELAY_CARICA
+ERRORE_LASER_DELAY_CARICA_NULLO		EQU		1/0
+	ENDC
+	IFLE	LASER_DELAY_RAGGIO
+ERRORE_LASER_DELAY_RAGGIO_NULLO		EQU		1/0
+	ENDC
+	IFGE	LASER_PASSO-16
+ERRORE_LASER_SCAVALCA_LE_TILE		EQU		1/0
+	ENDC
+	IFLT	LASER_GITTATA-LASER_PASSO
+ERRORE_LASER_GITTATA_SOTTO_UN_PASSO	EQU		1/0
+	ENDC
+	IFLE	LASER_COLPO_DX*2-LASER_PASSO
+ERRORE_LASER_SCAVALCA_I_NEMICI		EQU		1/0
+	ENDC
+
 ; ----- Illuminazione (EHB) -----
 TILE_LUCE			EQU		50			; numero tile = sorgente di luce
 RAGGIO_LUCE			EQU		64			; raggio in pixel della luce (vedi TILE_LUCE)
@@ -717,6 +823,16 @@ FALO_C2_LO	EQU	((((FALO_C2_RGB>>16)&15)<<8)|(((FALO_C2_RGB>>8)&15)<<4)|(FALO_C2_
 FALO_C3_HI	EQU	((((FALO_C3_RGB>>20)&15)<<8)|(((FALO_C3_RGB>>12)&15)<<4)|((FALO_C3_RGB>>4)&15))
 FALO_C3_LO	EQU	((((FALO_C3_RGB>>16)&15)<<8)|(((FALO_C3_RGB>>8)&15)<<4)|(FALO_C3_RGB&15))
 
+; I COLORI DEL LASER: le tinte del falo' piu' la luce rossa dell'armatura,
+; cioe' voci di palette che ci sono gia' (13, 14, 15 e 30). Derivate e non
+; ricopiate: sono gli STESSI registri colore, quindi cambiando il falo'
+; cambia anche il laser, e qui lo si legge. tools/laser.py non conosce gli
+; indici: li ritrova cercando questi colori nella palette del gioco.
+LASER_C1_RGB		EQU		FALO_C3_RGB		; bordo scuro
+LASER_C2_RGB		EQU		ARMA_ROSSA_RGB	; bordo
+LASER_C3_RGB		EQU		FALO_C2_RGB		; mezzatinta
+LASER_C4_RGB		EQU		FALO_C1_RGB		; nucleo
+
 ; ORDINE DEI FRAME: nel file il frame 1 e' la fiamma piena e il 16 la brace.
 ; L'animazione li percorre quindi A RITROSO: parte dalla brace e sale, che e'
 ; l'accensione, poi cicla sui frame di regime. I numeri qui sono quelli
@@ -739,7 +855,58 @@ ENEMY_COUNT			EQU		4			; numero massimo di nemici
 ; Quanti bob percorre il ciclo di disegno: i nemici, il player, la pietra.
 ; Vive qui e non nella SECTION Entities perche' le EQU vanno definite prima
 ; dell'uso, e DisegnaBOBs sta molto piu' su nel file.
-BOB_TOTALI			EQU		ENEMY_COUNT+3	; nemici + player + pietra + falo'
+; Dal 20 dicembre 2026 c'e' anche l'ARMATURA POSATA, che e' un bob suo: costa
+; dieci blit per quadro quando e' in vista (cinque di disegno, cinque di
+; restore) e zero quando e' indossata o fuori camera, perche' allora e'
+; spenta o la scarta il cull. PATHB_DIRTY_MAX ne discende e cresce da solo.
+; Dal 29 dicembre anche il LASER dell'armatura: dieci blit per quadro solo
+; mentre il colpo esiste, zero quando e' spento.
+BOB_TOTALI			EQU		ENEMY_COUNT+5	; nemici + player + pietra + falo' + armatura posata + laser
+
+; ===================== L'ARMATURA =====================
+; DOVE STA ALL'INIZIO DEL GIOCO: sul piedistallo di mappa3, le tile 95/96 alle
+; colonne 4-5 righe 15-16. La cella 2x3 tile ha l'angolo alto-sinistro in
+; (4,12) e poggia sul piedistallo. In (5,12), la prima coordinata data, la
+; meta' destra finiva nel pilastro delle colonne 6-7.
+; L'INDICE DELLA MAPPA E' UN NUMERO, e il nome sta solo qui nel commento:
+; tools/mappe.py assegna gli indici nell'ordine di risorse/mappe.txt, e
+; l'assemblatore non sa leggere un nome. Chi riordina quel file deve guardare
+; qui. tools/armatura.py stampa il nome del blocco che questo numero indica e
+; controlla sulla mappa vera che la cella sia libera e abbia il pavimento
+; sotto: l'assemblatore non lo puo' sapere.
+ARMA_PARTENZA_MAPPA		EQU		2			; mappa3
+ARMA_PARTENZA_COL		EQU		4
+ARMA_PARTENZA_RIGA		EQU		12
+ARMA_PARTENZA_X			EQU		ARMA_PARTENZA_COL*16	; DERIVATE: la cella si
+ARMA_PARTENZA_Y			EQU		ARMA_PARTENZA_RIGA*16	; misura a tile
+; La cella deve stare tutta dentro la mappa: sono gli stessi limiti del player,
+; perche' quando la si prende il player ne prende la X/Y.
+	IFGT	ARMA_PARTENZA_X-PLAYER_MAX_X
+ERRORE_ARMA_PARTENZA_FUORI_A_DESTRA	EQU		1/0
+	ENDC
+	IFGT	ARMA_PARTENZA_Y-PLAYER_MAX_Y
+ERRORE_ARMA_PARTENZA_FUORI_IN_BASSO	EQU		1/0
+	ENDC
+
+; ArmaMappa vale questo quando l'armatura la indossa il player: non sta in
+; nessuna mappa. Negativo apposta, cosi' non coincide mai con un indice.
+ARMA_INDOSSATA			EQU		-1
+
+; LA PRESA: quanto il player deve stare sopra l'armatura perche' GIU' la
+; prenda. Sono distanze fra gli angoli delle due celle, che hanno la stessa
+; misura. Sul piedistallo il player ha la Y dell'armatura esatta, quindi la
+; tolleranza in Y serve solo ad assorbire un appoggio a mezzo pixel; quella in
+; X decide quanto ci si deve centrare.
+ARMA_PRESA_DX			EQU		12
+ARMA_PRESA_DY			EQU		8
+
+; LA DIREZIONE APPENA PRESA: SUD, cioe' di fronte, come quella posata, cosi'
+; accendendosi l'armatura non si gira di colpo. E' un indice di
+; DirectionDeltas (Variabili.i), e la banda che gli corrisponde nel foglio la
+; disegna tools/armatura.py leggendo la stessa tabella: lo script si ferma se
+; la riga di questo indice ha una dx diversa da zero, cioe' se non e' una
+; vista di fronte.
+ARMA_DIREZIONE_PRESA	EQU		2
 
 ; PT Player: modalita' standard (VBLANK_MUSIC=0, default).
 ; Timer A gestisce il tick musicale automaticamente via interrupt CIA-B.

@@ -323,7 +323,9 @@ ControllaPassaggio:
 *      ("player bloccato", "nemico murato"). Se nessuna quota e' libera il
 *      passaggio si ANNULLA e si torna alla mappa di prima: meglio una porta
 *      che non si apre di un player murato.
-*   5. il falo' si ricerca nella mappa nuova, poi si ricostruisce il mondo.
+*   5. il falo' si ricerca nella mappa nuova, l'armatura posata si accende o
+*      si spegne secondo la mappa in cui sta, il laser dell'armatura si spegne,
+*      poi si ricostruisce il mondo.
 *
 *   COSA NON FA ANCORA: i nemici. EnemyInitTable ha coordinate scritte a mano
 *   che appartengono alla mappa 0, e nessuno le rifa' qui. Dopo una porta i
@@ -380,6 +382,10 @@ EseguiPassaggio:
 
 	; ----- 4. il mondo nuovo ---------------------------------------------
 	BSR.W	TrovaFalo				; la TILE_LUCE della mappa nuova
+	BSR.W	PosaArmatura			; l'armatura posata si vede solo nella sua mappa
+	; IL LASER SI SPEGNE: la sua posizione e' nella mappa di prima, e di la'
+	; ricomparirebbe nel punto corrispondente della mappa nuova.
+	CLR.W	BobLaser+bob_Active
 	BSR.W	RicostruisciMondo
 	MOVEM.L	(SP)+,D0-D3/A0
 	RTS

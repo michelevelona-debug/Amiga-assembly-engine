@@ -228,19 +228,26 @@ GamePalHi:
 	ENDC
 	dc.w 	$0182,$0fff,$0184,$0040,$0186,$0070
 	dc.w 	$0188,$00c0,$018a,$0410,$018c,$0621,$018e,$0850
-	dc.w 	$0190,$00b6,$0192,$00dd,$0194,$00af,$0196,$007c
+	; COLOR09/10/11/12 = la rampa dell'ARMATURA, dalla piu' scura alla piu'
+	; chiara. Erano quattro azzurri che nessuna arte usava: verificato il 20
+	; dicembre 2026 contando gli indici in tutti i fogli di questa palette.
+	; Derivati da ARMA_C*_RGB in CostDisplay.i.
+	dc.w 	$0190,$00b6,$0192,ARMA_C1_HI,$0194,ARMA_C2_HI,$0196,ARMA_C3_HI
 	; COLOR13/14/15 = le tre tinte del falo'. Erano tre viola che nessuna
 	; arte a 5 piani usava: verificato contando gli indici davvero presenti
 	; in Tiles, Omino32, Nemico32 e Pietra. Derivati da FALO_C*_RGB.
-	dc.w 	$0198,$000f,$019a,FALO_C1_HI,$019c,FALO_C2_HI,$019e,FALO_C3_HI
+	dc.w 	$0198,ARMA_C4_HI,$019a,FALO_C1_HI,$019c,FALO_C2_HI,$019e,FALO_C3_HI
 	dc.w 	$01a0,$0620,$01a2,$0e52,$01a4,$0a52,$01a6,$0fca
 	; COLOR21/22/23/26/28/29 = la rampa del PERSONAGGIO, con la stessa misura
 	; che aveva scelto le tre del falo': nessun pixel dell'arte a 5 piani le
-	; usava. 24, 25 e 27 restano i grigi della pietra; 30 e 31 restano liberi.
+	; usava. 24, 25 e 27 restano i grigi della pietra.
 	; Derivati da OMINO_C*_RGB in CostDisplay.i.
+	; COLOR30/31 = le due luci dell'ARMATURA, la rossa sulla schiena e la blu
+	; sul petto. Erano due bianchi liberi. Derivati da ARMA_ROSSA_RGB e
+	; ARMA_BLU_RGB.
 	dc.w 	$01a8,$0000,$01aa,OMINO_C1_HI,$01ac,OMINO_C2_HI,$01ae,OMINO_C3_HI
 	dc.w 	$01b0,$0777,$01b2,$0888,$01b4,OMINO_C4_HI,$01b6,$0aaa
-	dc.w 	$01b8,OMINO_C5_HI,$01ba,OMINO_C6_HI,$01bc,$0eee,$01be,$0fff
+	dc.w 	$01b8,OMINO_C5_HI,$01ba,OMINO_C6_HI,$01bc,ARMA_ROSSA_HI,$01be,ARMA_BLU_HI
 	; ----- Blocco 2: nibble BASSI (LOCT=1) -----
 	dc.w	$0106,BPLCON3_LOCT1		; BPLCON3 = LOCT=1
 GamePalLo:
@@ -257,14 +264,16 @@ GamePalLo:
 	ENDC
 	dc.w 	$0182,$0fff,$0184,$0040,$0186,$0070
 	dc.w 	$0188,$00c0,$018a,$0410,$018c,$0621,$018e,$0880
-	dc.w 	$0190,$00b6,$0192,$00dd,$0194,$00af,$0196,$007c
+	; COLOR09/10/11/12: nibble bassi della rampa dell'armatura.
+	dc.w 	$0190,$00b6,$0192,ARMA_C1_LO,$0194,ARMA_C2_LO,$0196,ARMA_C3_LO
 	; COLOR13/14/15: nibble bassi delle stesse tre tinte del falo'.
-	dc.w 	$0198,$000f,$019a,FALO_C1_LO,$019c,FALO_C2_LO,$019e,FALO_C3_LO
+	dc.w 	$0198,ARMA_C4_LO,$019a,FALO_C1_LO,$019c,FALO_C2_LO,$019e,FALO_C3_LO
 	dc.w 	$01a0,$0620,$01a2,$0e52,$01a4,$0a52,$01a6,$0fca
 	; COLOR21/22/23/26/28/29: nibble bassi della stessa rampa del personaggio.
+	; COLOR30/31: nibble bassi delle due luci dell'armatura.
 	dc.w 	$01a8,$0000,$01aa,OMINO_C1_LO,$01ac,OMINO_C2_LO,$01ae,OMINO_C3_LO
 	dc.w 	$01b0,$0777,$01b2,$0888,$01b4,OMINO_C4_LO,$01b6,$0aaa
-	dc.w 	$01b8,OMINO_C5_LO,$01ba,OMINO_C6_LO,$01bc,$0eee,$01be,$0fff
+	dc.w 	$01b8,OMINO_C5_LO,$01ba,OMINO_C6_LO,$01bc,ARMA_ROSSA_LO,$01be,ARMA_BLU_LO
 
 	; ----- BANCO 1: i colori 32..63, LO SFONDO NOTTURNO -----
 	; Il valore di ogni voce e' il banco 0 dimezzato, e le voci le riempie
@@ -629,6 +638,27 @@ OMINO_ARMA_FINE:
 GUARDIA_OMINO_ARMA_RAW	EQU		1/0
 	ENDC
 
+; IL GIRO DELL'ARMATURA: cinque fotogrammi per due bande, banda = verso di
+; arrivo. 2880 byte a piano, multiplo di 8: la catena resta allineata.
+OMINO_ARMAGIRO:
+	incbin	"grafica/OminoArmaGiro.raw"
+OMINO_ARMAGIRO_FINE:
+	IFNE	(OMINO_ARMAGIRO_FINE-OMINO_ARMAGIRO)-OMINO_ARMAGIRO_PLANE_SIZE*5
+GUARDIA_OMINO_ARMAGIRO_RAW	EQU		1/0
+	ENDC
+
+; L'ARMATURA POSATA: quella che non indossa nessuno, ferma dove l'hanno
+; lasciata. Una cella sola, di fronte, luci e visiera spente, i piedi sul fondo
+; della cella perche' poggia. E' un foglio a parte e non un fotogramma di
+; OMINO_ARMA perche' la disegna un altro bob, BobArma, che ha la sua posizione.
+; 288 byte a piano, multiplo di 8: la catena resta allineata senza cnop.
+ARMA_POSATA:
+	incbin	"grafica/ArmaturaPosata.raw"
+ARMA_POSATA_FINE:
+	IFNE	(ARMA_POSATA_FINE-ARMA_POSATA)-ARMA_POSATA_PLANE_SIZE*5
+GUARDIA_ARMA_POSATA_RAW	EQU		1/0
+	ENDC
+
 NEMICO:
 	incbin	"grafica/Nemico32.raw"
 NEMICO_FINE:
@@ -638,6 +668,17 @@ GUARDIA_NEMICO_RAW	EQU		1/0
 
 PIETRA:
 	incbin	"grafica/Pietra.raw"
+
+; IL LASER DELL'ARMATURA: la carica e il raggio, 16x16, due bande (il verso).
+; 768 byte a piano, multiplo di 8: la catena resterebbe allineata anche senza,
+; ma il blitter lo legge, e la regola vuole il cnop.
+	cnop	0,8
+LASER:
+	incbin	"grafica/Laser.raw"
+LASER_FINE:
+	IFNE	(LASER_FINE-LASER)-LASER_PLANE_SIZE*5
+GUARDIA_LASER_RAW	EQU		1/0
+	ENDC
 
 ; La striscia dell'arte del falo' NON e' piu' qui: la legge solo la CPU e vive
 ; in SECTION AssetCPU, in fondo a questo blocco. In chip resta la copia gia'

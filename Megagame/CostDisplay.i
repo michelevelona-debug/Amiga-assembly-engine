@@ -160,12 +160,28 @@ OMINO_FRENATA_BANDE		EQU		2
 ; E' la stessa ragione per cui il nemico le ha tenute, ed e' l'opposto del
 ; player a piedi: li' la gravita' inchioda il movimento a destra e sinistra, e
 ; otto bande volevano dire pagarne sei per niente.
-; Di conseguenza le sue bande sono in ORDINE DI OTTANTE e non DX/SX/GIU: chi
-; sceglie questa posa scrive BANDA_DA_DIREZIONE in bob_Banda e lascia che la
-; riga la detti bob_Direzione, come fanno nemici, pietra e falo'. E' esattamente
-; il caso per cui quel sentinella esiste.
+; Di conseguenza le sue bande sono in ORDINE DI OTTANTE e non DX/SX/GIU, e la
+; riga la detta bob_Direzione. Dal 20 dicembre ScegliPosaArmatura la scrive
+; ESPLICITA in bob_Banda invece di BANDA_DA_DIREZIONE: il disegno e' lo
+; stesso, ma cosi' bob_Banda ricorda quale vista si mostrava al quadro prima,
+; che e' quello che serve a sapere quando girarsi.
 OMINO_ARMA_FRAMES	EQU		8
 OMINO_ARMA_BANDE	EQU		OTTANTI_N
+; IL GIRO DELL'ARMATURA, il foglio dei cinque fotogrammi C64: profilo, tre
+; quarti, FRONTE, tre quarti, profilo. La banda e' il verso di ARRIVO come nel
+; giro dell'omino: nella banda 0 si arriva rivolti a destra, quindi il suo
+; fotogramma 0 guarda ancora a sinistra.
+; IL FRONTE STA NEL MEZZO, ed e' quello che permette il MEZZO GIRO: dal profilo
+; al fronte sono i fotogrammi 0..ARMA_GIRO_FRONTE, dal fronte al profilo
+; ARMA_GIRO_FRONTE..fine. Per questo i fotogrammi devono essere dispari.
+; Non cicla - lo scorre AvanzaGiro e si ferma dove serve - quindi i fotogrammi
+; non devono essere potenza di 2, come per il giro dell'omino.
+OMINO_ARMAGIRO_FRAMES	EQU		5
+OMINO_ARMAGIRO_BANDE	EQU		2
+ARMA_GIRO_FRONTE		EQU		OMINO_ARMAGIRO_FRAMES/2	; DERIVATO: 2
+	IFNE	OMINO_ARMAGIRO_FRAMES-(ARMA_GIRO_FRONTE*2+1)
+ERRORE_ARMA_GIRO_SENZA_FRONTE_IN_MEZZO	EQU		1/0
+	ENDC
 
 ; Le guardie. Le bande sempre; i fotogrammi solo dove l'animazione cicla.
 	IFNE	16-(16/OMINO_IDLE_FRAMES)*OMINO_IDLE_FRAMES
@@ -210,6 +226,9 @@ ERRORE_ARMA_FRAMES_NON_POT2		EQU		1/0
 	IFNE	16-(16/OMINO_ARMA_BANDE)*OMINO_ARMA_BANDE
 ERRORE_ARMA_BANDE_NON_POT2		EQU		1/0
 	ENDC
+	IFNE	16-(16/OMINO_ARMAGIRO_BANDE)*OMINO_ARMAGIRO_BANDE
+ERRORE_ARMAGIRO_BANDE_NON_POT2	EQU		1/0
+	ENDC
 ; La banda piu' alta che il codice nomina deve esistere nel foglio che la usa:
 ; BANDA_GIU la chiede solo l'idle, ed e' l'unico foglio con piu' di due bande.
 	IFLE	OMINO_IDLE_BANDE-BANDA_GIU
@@ -251,6 +270,27 @@ OMINO_FRENATA_PLANE_SIZE	EQU		(OMINO_FRENATA_SHEET_W/8)*OMINO_FRENATA_SHEET_H
 OMINO_ARMA_SHEET_W		EQU		(OMINO_W/16+1)*2*OMINO_ARMA_FRAMES*8
 OMINO_ARMA_SHEET_H		EQU		OMINO_H*OMINO_ARMA_BANDE
 OMINO_ARMA_PLANE_SIZE	EQU		(OMINO_ARMA_SHEET_W/8)*OMINO_ARMA_SHEET_H
+OMINO_ARMAGIRO_SHEET_W		EQU		(OMINO_W/16+1)*2*OMINO_ARMAGIRO_FRAMES*8
+OMINO_ARMAGIRO_SHEET_H		EQU		OMINO_H*OMINO_ARMAGIRO_BANDE
+OMINO_ARMAGIRO_PLANE_SIZE	EQU		(OMINO_ARMAGIRO_SHEET_W/8)*OMINO_ARMAGIRO_SHEET_H
+
+; L'ARMATURA POSATA: quando non la indossa nessuno e' un oggetto del mondo,
+; spento, fermo dove la si e' lasciata, che guarda lo schermo. E' un BOB suo
+; (BobArma) e NON una posa del player: il player e' l'armatura solo finche'
+; la indossa. Un fotogramma e una banda.
+; LA CELLA E' QUELLA DEL PLAYER, e non per comodita': quando la si prende il
+; player prende la sua X/Y, e con due celle di misura diversa l'armatura
+; accesa comparirebbe spostata rispetto a quella spenta.
+ARMA_POSATA_W			EQU		OMINO_W
+ARMA_POSATA_H			EQU		OMINO_H
+ARMA_POSATA_FRAMES		EQU		1
+ARMA_POSATA_BANDE		EQU		1
+ARMA_POSATA_SHEET_W		EQU		(ARMA_POSATA_W/16+1)*2*ARMA_POSATA_FRAMES*8
+ARMA_POSATA_SHEET_H		EQU		ARMA_POSATA_H*ARMA_POSATA_BANDE
+ARMA_POSATA_PLANE_SIZE	EQU		(ARMA_POSATA_SHEET_W/8)*ARMA_POSATA_SHEET_H
+	IFNE	16-(16/ARMA_POSATA_BANDE)*ARMA_POSATA_BANDE
+ERRORE_ARMA_POSATA_BANDE_NON_POT2	EQU		1/0
+	ENDC
 
 ; Volume di COLLISIONE. Oggi coincide con la grafica per tutti e due, ma resta
 ; una EQU a parte e non un alias scritto a mano: e' la manopola con cui si
@@ -313,6 +353,42 @@ OMINO_C6_LO	EQU	((((OMINO_C6_RGB>>16)&15)<<8)|(((OMINO_C6_RGB>>8)&15)<<4)|(OMINO
 ; tools/omino-da-gif.py non le sa: cerca ogni tinta della GIF nella palette per
 ; corrispondenza esatta e si ferma se una non la trova, cosi' il legame
 ; tinta<->indice vive in un posto solo, che e' il blocco copper.
+
+; ===================== I COLORI DELL'ARMATURA =====================
+; Sei voci che nessun pixel del mondo usava: 9, 10, 11 e 12 per il metallo,
+; 30 e 31 per le due luci. Verificato il 20 dicembre 2026 contando gli indici
+; davvero presenti in tutti i fogli a cinque piani che usano questa palette
+; (i fogli del player, Nemico32, Pietra, Tiles1, Tiles2); pannello e titolo
+; hanno palette loro e non contano.
+; LA RAMPA E' QUELLA DELL'ARMATURA DEL TITOLO, misurata su title.raw, dalla
+; piu' scura alla piu' chiara: scelta di Michele dopo averla vista accanto a
+; quella misurata sui fotogrammi C64. L'arte viene da quei fotogrammi, e il
+; loro grigio, blu e ciano vanno su C2, C3 e C4 nello stesso ordine di
+; luminosita'. C1 lo usa solo la visiera SPENTA dell'armatura posata.
+; tools/armatura.py NON conosce gli indici: cerca nella palette del gioco la
+; voce che ha esattamente ognuno di questi colori, e si ferma se non la trova
+; o se ne trova due. Il legame tinta<->indice vive nel blocco copper.
+; IL NERO DENTRO L'ARMATURA non ha una EQU qui: e' il nero (0,0,0) della voce
+; 20, il nero opaco che usano gia' i fogli dell'omino. Lo script lo cerca per
+; colore come gli altri, fuori dalla voce 0 che e' il fondo.
+ARMA_C1_RGB			EQU		$23212f		; ombra, la visiera spenta -> indice 9
+ARMA_C2_RGB			EQU		$46496c		; metallo scuro            -> indice 10
+ARMA_C3_RGB			EQU		$6778ac		; metallo                  -> indice 11
+ARMA_C4_RGB			EQU		$b6c3e1		; metallo in luce          -> indice 12
+ARMA_ROSSA_RGB		EQU		$dc3228		; la luce sulla schiena    -> indice 30
+ARMA_BLU_RGB		EQU		$46beff		; la luce sul petto        -> indice 31
+ARMA_C1_HI	EQU	((((ARMA_C1_RGB>>20)&15)<<8)|(((ARMA_C1_RGB>>12)&15)<<4)|((ARMA_C1_RGB>>4)&15))
+ARMA_C1_LO	EQU	((((ARMA_C1_RGB>>16)&15)<<8)|(((ARMA_C1_RGB>>8)&15)<<4)|(ARMA_C1_RGB&15))
+ARMA_C2_HI	EQU	((((ARMA_C2_RGB>>20)&15)<<8)|(((ARMA_C2_RGB>>12)&15)<<4)|((ARMA_C2_RGB>>4)&15))
+ARMA_C2_LO	EQU	((((ARMA_C2_RGB>>16)&15)<<8)|(((ARMA_C2_RGB>>8)&15)<<4)|(ARMA_C2_RGB&15))
+ARMA_C3_HI	EQU	((((ARMA_C3_RGB>>20)&15)<<8)|(((ARMA_C3_RGB>>12)&15)<<4)|((ARMA_C3_RGB>>4)&15))
+ARMA_C3_LO	EQU	((((ARMA_C3_RGB>>16)&15)<<8)|(((ARMA_C3_RGB>>8)&15)<<4)|(ARMA_C3_RGB&15))
+ARMA_C4_HI	EQU	((((ARMA_C4_RGB>>20)&15)<<8)|(((ARMA_C4_RGB>>12)&15)<<4)|((ARMA_C4_RGB>>4)&15))
+ARMA_C4_LO	EQU	((((ARMA_C4_RGB>>16)&15)<<8)|(((ARMA_C4_RGB>>8)&15)<<4)|(ARMA_C4_RGB&15))
+ARMA_ROSSA_HI	EQU	((((ARMA_ROSSA_RGB>>20)&15)<<8)|(((ARMA_ROSSA_RGB>>12)&15)<<4)|((ARMA_ROSSA_RGB>>4)&15))
+ARMA_ROSSA_LO	EQU	((((ARMA_ROSSA_RGB>>16)&15)<<8)|(((ARMA_ROSSA_RGB>>8)&15)<<4)|(ARMA_ROSSA_RGB&15))
+ARMA_BLU_HI	EQU	((((ARMA_BLU_RGB>>20)&15)<<8)|(((ARMA_BLU_RGB>>12)&15)<<4)|((ARMA_BLU_RGB>>4)&15))
+ARMA_BLU_LO	EQU	((((ARMA_BLU_RGB>>16)&15)<<8)|(((ARMA_BLU_RGB>>8)&15)<<4)|(ARMA_BLU_RGB&15))
 ; ===================== DIMENSIONI DELLA MAPPA =====================
 ; Le uniche due manopole del livello, e descrivono un FILE: la mappa non e'
 ; piu' un blocco dc.w qui dentro ma grafica/mappa1.raw, una word per tile,

@@ -233,6 +233,8 @@ AggiornaPlayerScreenPos:
 * ScegliPosaPlayer
 *   Sceglie quale delle cinque pose mostrare e con quale banda, e per le due
 *   pose a fotogramma esterno (salto e lancio) lo fa anche avanzare.
+*   Con l'armatura indossata (ArmaMappa = ARMA_INDOSSATA) la posa e' sempre
+*   POSA_ARMATURA, e il resto della routine non gira.
 *
 *   L'ORDINE NON E' INDIFFERENTE: va chiamata DOPO Proiettile. Le servono
 *   bob_Grounded e bob_VelY come li ha lasciati la fisica (Gioco.s, AggiornaFisica
@@ -258,6 +260,17 @@ AggiornaPlayerScreenPos:
 ScegliPosaPlayer:
 	MOVEM.L	D0-D2/A0,-(SP)
 	LEA		Player,A0
+
+	; ----- L'ARMATURA INDOSSATA BATTE TUTTO -----
+	; Vola senza gravita', quindi niente di quello che segue la riguarda: ne'
+	; salto e caduta, ne' giro, frenata e cammino, che sono pose dell'omino.
+	; Posa, banda e fotogramma li decide ScegliPosaArmatura, piu' sotto in
+	; questo file, che ha anche il suo giro.
+	CMP.W	#ARMA_INDOSSATA,ArmaMappa
+	BNE.S	.omino
+	BSR.W	ScegliPosaArmatura
+	BRA.W	.fine
+.omino:
 
 	; ----- la banda: l'ultimo verso orizzontale, che mantiene Proiettile -----
 	; Chi vuole guardare lo schermo sovrascrive D1 piu' sotto.
@@ -444,19 +457,15 @@ ScegliPosaPlayer:
 	BEQ.S	.guidaGiro
 	CMP.W	#POSA_FRENATA,D0
 	BEQ.S	.guidaFrenata
-	CMP.W	#POSA_ARMATURA,D0
-	BEQ.S	.guidaArmatura
 	CMP.W	#POSA_LANCIO,D0
 	BNE.S	.fine
 	BSR.W	AvanzaLancio
-	BRA.S	.fine
-.guidaArmatura:
-	BSR.W	AvanzaArmatura
 	BRA.S	.fine
 .guidaCaduta:
 	BSR.W	AvanzaCaduta
 	BRA.S	.fine
 .guidaGiro:
+	MOVE.W	#OMINO_GIRO_FRAMES-1,D2	; il giro dell'omino arriva sempre in fondo
 	BSR.W	AvanzaGiro
 	BRA.S	.fine
 .guidaFrenata:
@@ -582,7 +591,12 @@ AvanzaCaduta:
 *   cooldown; qui non c'e' nessun altro orologio, e il contatore fermo a zero
 *   vorrebbe dire un giro che non finisce mai. E' lo stesso motivo per cui
 *   AvanzaCaduta non azzera il contatore sull'ultimo fotogramma.
-*   IN: A0 = Player.  DISTRUGGE: nulla.
+*   DOVE FERMARSI LO DICE CHI CHIAMA, in D2, e dal 20 dicembre 2026 e' l'unica
+*   differenza fra i due giri che la usano. L'omino passa sempre il suo ultimo
+*   fotogramma, OMINO_GIRO_FRAMES-1, cioe' il numero che prima stava scritto
+*   qui: per lui non e' cambiato niente. L'armatura passa il suo ultimo, o il
+*   fotogramma del fronte quando il giro e' un mezzo giro (ScegliPosaArmatura).
+*   IN: A0 = Player, D2.W = il fotogramma su cui fermarsi.  DISTRUGGE: nulla.
 AvanzaGiro:
 	MOVEM.L	D0,-(SP)
 	ADDQ.W	#1,bob_FrameCont(A0)
@@ -590,7 +604,7 @@ AvanzaGiro:
 	CMP.W	bob_AnimDelay(A0),D0
 	BLT.S	.fine					; non e' ancora ora di cambiare fotogramma
 	MOVE.W	bob_AnimFrame(A0),D0
-	CMP.W	#OMINO_GIRO_FRAMES-1,D0
+	CMP.W	D2,D0
 	BGE.S	.fine					; ULTIMO: si tiene, e il contatore NON si
 									; azzera - e' cosi' che ScegliPosaPlayer sa
 									; che il giro e' finito
@@ -743,4 +757,160 @@ AvanzaArmatura:
 	MOVE.W	D2,bob_AnimFrame(A0)
 .fine:
 	MOVEM.L	(SP)+,D0-D2
+	RTS
+
+* ScegliPosaArmatura
+*   La posa del player che indossa l'armatura: l'armatura che vola
+*   (POSA_ARMATURA) oppure il suo giro (POSA_ARMA_GIRO), intero fra i due
+*   profili o MEZZO fra un profilo e il fronte.
+*
+*   LE VISTE SONO TRE, e sono la dx di DirectionDeltas: +1 il profilo
+*   destro (E, SE, NE), -1 il sinistro (W, SW, NW), 0 il fronte (N e S). E'
+*   la stessa tabella da cui tools/armatura.py disegna le bande, quindi vista
+*   e disegno non possono dirsi cose diverse.
+*
+*   IL FOGLIO DEL GIRO ha due bande e la banda e' il verso di ARRIVO, come nel
+*   giro dell'omino: la 0 arriva a destra (fotogrammi: profilo sx, tre quarti
+*   sx, FRONTE, tre quarti dx, profilo dx), la 1 e' lo specchio. Quindi:
+*     da un profilo all'altro      0 .. fine, banda della vista voluta
+*     dal fronte a un profilo      FRONTE .. fine, banda della vista voluta
+*     da un profilo al fronte      0 .. FRONTE, banda che PARTE da quel profilo
+*   DOVE SI FERMA non e' scritto da nessuna parte: si ricava a ogni quadro
+*   dalla vista voluta e dal fotogramma. In fondo, se si vuole la vista
+*   d'arrivo o se il fronte e' gia' passato; al FRONTE altrimenti, cioe' se si
+*   vuole il fronte o se si vuole tornare indietro prima di averlo passato -
+*   e da li' parte un mezzo giro verso la vista voluta.
+*   Cambiare idea a giro passato il fronte fa finire il giro, e poi ne
+*   comincia un altro: e' la regola del giro dell'omino, per non vedere un
+*   lampo a meta' sequenza.
+*
+*   QUELLO CHE SI MOSTRAVA al quadro prima e' gia' scritto: bob_Gfx dice quale
+*   foglio, bob_Banda quale riga, bob_AnimFrame quale fotogramma. Per questo,
+*   in volo, bob_Banda porta l'ottante ESPLICITO e non BANDA_DA_DIREZIONE: il
+*   disegno e' identico, ma cosi' la banda ricorda la vista. Una variabile
+*   "vista mostrata" sarebbe la seconda copia di un fatto che c'e' gia'.
+*   Il primo quadro dopo la presa il foglio e' ancora quello dell'omino, e
+*   quello che si vedeva era l'armatura posata: il fronte.
+*
+*   Durante il giro l'armatura non si sposta in orizzontale: lo fa il blocco in
+*   fondo a LeggiJoystick che inchioda il giro dell'omino.
+*   IN: A0 = Player.  DISTRUGGE: nulla.
+ScegliPosaArmatura:
+	MOVEM.L	D0-D4/A1,-(SP)
+
+	; ----- D4 = la vista VOLUTA, dalla direzione di questo quadro -----
+	MOVE.W	bob_Direzione(A0),D3
+	BSR.W	VistaOttante
+	MOVE.W	D3,D4
+
+	MOVE.L	bob_Gfx(A0),D0
+	CMP.L	#OMINO_ARMAGIRO,D0
+	BNE.W	.vistaDalVolo
+
+	; ========================= UN GIRO IN CORSO =========================
+	; D1 = la vista d'ARRIVO della banda: la 0 arriva a destra
+	MOVEQ	#1,D1
+	TST.W	bob_Banda(A0)
+	BEQ.S	.arrivo
+	MOVEQ	#-1,D1
+.arrivo:
+	; D2 = dove si ferma
+	MOVE.W	#OMINO_ARMAGIRO_FRAMES-1,D2
+	CMP.W	D1,D4
+	BEQ.S	.fermata				; si vuole la vista d'arrivo: fino in fondo
+	MOVE.W	bob_AnimFrame(A0),D0
+	CMP.W	#ARMA_GIRO_FRONTE,D0
+	BGT.S	.fermata				; il fronte e' passato: fino in fondo
+	MOVEQ	#ARMA_GIRO_FRONTE,D2
+.fermata:
+	; FINITO e' arrivato li' E ci e' stato il suo tempo: AvanzaGiro sul
+	; fotogramma d'arrivo non azzera il contatore, e' cosi' che lo si sa
+	MOVE.W	bob_AnimFrame(A0),D0
+	CMP.W	D2,D0
+	BLT.S	.continua
+	MOVE.W	bob_FrameCont(A0),D0
+	CMP.W	bob_AnimDelay(A0),D0
+	BLT.S	.continua
+	; finito: si mostra la vista d'arrivo, o il fronte se ci si e' fermati li'
+	MOVE.W	D1,D3
+	CMP.W	#ARMA_GIRO_FRONTE,D2
+	BNE.S	.confronta
+	MOVEQ	#0,D3
+	BRA.S	.confronta
+.continua:
+	; LA BANDA NON CAMBIA finche' il giro non e' finito, come per l'omino
+	MOVEQ	#POSA_ARMA_GIRO,D0
+	BSR.W	ApplicaPosa				; stesso foglio: non azzera niente
+	BSR.W	AvanzaGiro				; D2 = dove fermarsi
+	BRA.W	.fine
+
+	; ======================= FUORI DAL GIRO =======================
+.vistaDalVolo:
+	MOVEQ	#0,D3					; il primo quadro dopo la presa: il fronte
+	CMP.L	#OMINO_ARMA,D0
+	BNE.S	.confronta
+	MOVE.W	bob_Banda(A0),D3		; l'ottante del quadro prima
+	BSR.W	VistaOttante
+
+	; D3 = la vista mostrata, D4 = quella voluta
+.confronta:
+	CMP.W	D3,D4
+	BEQ.S	.vola
+
+	; ======================= COMINCIA UN GIRO =======================
+	; LA BANDA: verso un profilo e' quella che ci arriva; verso il fronte e'
+	; quella che PARTE dal profilo mostrato, cioe' quella che arriva all'altro.
+	MOVEQ	#0,D1					; la banda 0 arriva a destra
+	TST.W	D4
+	BGT.S	.banda					; si va a destra
+	BMI.S	.bandaSx				; si va a sinistra
+	TST.W	D3						; si va al fronte: da quale profilo?
+	BMI.S	.banda					; da sinistra: la banda 0 ci parte
+.bandaSx:
+	MOVEQ	#1,D1
+.banda:
+	MOVE.W	D1,bob_Banda(A0)
+	MOVEQ	#POSA_ARMA_GIRO,D0
+	BSR.W	ApplicaPosa
+	; IL FOTOGRAMMA DI PARTENZA SI SCRIVE QUI e non si lascia ad ApplicaPosa:
+	; lei azzera solo se il foglio cambia, e un giro puo' cominciare subito
+	; dopo un altro - mezzo giro fino al fronte, poi mezzo giro verso l'altro
+	; lato - col foglio gia' legato e il contatore rimasto alto. Si parte dal
+	; FRONTE se e' il fronte che si mostrava, dal fotogramma 0 se no.
+	MOVEQ	#0,D0
+	TST.W	D3
+	BNE.S	.partenza
+	MOVEQ	#ARMA_GIRO_FRONTE,D0
+.partenza:
+	MOVE.W	D0,bob_AnimFrame(A0)
+	CLR.W	bob_FrameCont(A0)
+	; dove si ferma: in fondo verso un profilo, al fronte verso il fronte
+	MOVE.W	#OMINO_ARMAGIRO_FRAMES-1,D2
+	TST.W	D4
+	BNE.S	.giraFino
+	MOVEQ	#ARMA_GIRO_FRONTE,D2
+.giraFino:
+	BSR.W	AvanzaGiro
+	BRA.S	.fine
+
+	; ============================ VOLA ============================
+.vola:
+	MOVE.W	bob_Direzione(A0),bob_Banda(A0)	; l'ottante, esplicito
+	MOVEQ	#POSA_ARMATURA,D0
+	BSR.W	ApplicaPosa
+	BSR.W	AvanzaArmatura
+.fine:
+	MOVEM.L	(SP)+,D0-D4/A1
+	RTS
+
+* VistaOttante
+*   D3.W = ottante -> D3.W = la sua dx in DirectionDeltas: +1 il profilo
+*   destro, -1 il sinistro, 0 il fronte. L'AND tiene l'indice dentro la
+*   tabella qualunque cosa arrivi, come fa Proiettile con la stessa tabella.
+*   DISTRUGGE: A1.
+VistaOttante:
+	AND.W	#7,D3
+	LSL.W	#2,D3					; quattro byte a riga: dx e dy
+	LEA		DirectionDeltas,A1
+	MOVE.W	(A1,D3.W),D3
 	RTS

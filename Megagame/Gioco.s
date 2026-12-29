@@ -149,6 +149,7 @@ START:
 	BSR.W   InitPlayer				; <-- INIZIALIZZA IL PLAYER
 	BSR.W   InitEnemies				; <-- INIZIALIZZA I NEMICI
 	BSR.W	InitPietra				; <-- INIZIALIZZA IL PROIETTILE (BOB pietra)
+	BSR.W	InitLaser				; il laser dell'armatura, spento
 	BSR.W	BuildBobMasks			; Genera le maschere di OMINO/NEMICO/PIETRA al boot
 	BSR.W	BuildFaloSheet			; espande la striscia del falo' a 5 piani
 	BSR.W	BuildRotellaSheet		; espande la striscia della rotella a 5 piani
@@ -158,6 +159,7 @@ START:
 	LEA		ScrittaMessaggio,A0
 	BSR.W	ImpostaScritta			; il messaggio che scorre sotto il monitor
 	BSR.W	InitFalo				; il falo' e' un BOB come tutti gli altri
+	BSR.W	InitArmatura			; l'armatura posata, sul piedistallo di mappa3
 	IFNE	CIELO_GRADIENTE
 	IFEQ	PROFILING*PROF_KILL_SKY
 	BSR.W	BuildSkyCopper			; genera il gradiente cielo su BG_VIS_ROWS righe
@@ -285,6 +287,10 @@ START:
 	BSR.W	RettangoloScrollNelCentro		; Se bob NON al centro, azzera ScrllX/Y
 	BSR.W	AggiornaFisicaPlayer		; gravita' + salto -> IntentY
 	BSR.W	AggPosizioneGlobalePlayer	; Aggiorna bob_WorldX/Y (Fase 2)
+	; L'ARMATURA si prende e si lascia qui: la posizione di questo quadro e'
+	; decisa, e tutto quello che segue - porte, camera, posa - vede gia' il
+	; player com'e' dopo. Legge il fronte di GIU', e aggiorna lei DownPrev.
+	BSR.W	ControllaArmatura
 	; SUBITO DOPO il clamp e PRIMA che camera e bordi lavorino sulla posizione:
 	; se il player spinge oltre la colonna 72 si attraversa la porta, e il
 	; resto del quadro deve gia' vedere il mondo nuovo.
@@ -342,6 +348,8 @@ START:
 	BSR.W	AggiornaNemici			; AI dei nemici (movimento)
 	BSR.W	Combattimento			; gestisce collisioni player-nemici (vita)
 	BSR.W	Proiettile				; gestione fire + proiettile (move, collisione)
+	BSR.W	AggiornaLaser			; il laser dell'armatura. DOPO Proiettile: gli
+	;  serve il fronte del fuoco che Proiettile calcola, e il cooldown gia' scalato
 	BSR.W	ScegliPosaPlayer		; quale dei cinque fogli disegnare, e in che
 	;  verso. QUI e non con l'input: le servono bob_Grounded e bob_VelY gia'
 	;  aggiornati dalla fisica e bob_Cooldown appena decrementato da Proiettile
@@ -531,6 +539,8 @@ AggiornaCopperSPR:
 	include	"Suoni.i"		; Effetti sonori
 	include	"Combattimento.i"		; Pietra, combattimento, uccisioni
 	include	"Luce.i"		; Falo', partenza dalla mappa, cerchio di luce
+	include	"Armatura.i"		; L'armatura: posata, presa, lasciata
+	include	"Laser.i"		; Il laser dell'armatura: carica e raggio
 	include	"Nemici.i"		; Intelligenza e movimento dei nemici
 	include	"Player.i"		; Fisica e posizione del player
 	include	"Bob.i"		; Disegno dei BOB
@@ -682,19 +692,28 @@ EmptySprite:
 ; Player ed Enemies restano ETICHETTE VERE, quindi Player+bob_WorldX e
 ; LEA Enemies,A0 continuano a funzionare identici in tutto il resto del file.
 ; L'ORDINE DI DICHIARAZIONE E' L'ORDINE DI DISEGNO, cioe' lo z-order:
-; i nemici sotto, sopra di loro il player, la pietra sopra a tutti.
+; i nemici sotto, sopra di loro il player, la pietra e il laser sopra a tutti.
 ; Aggiungere un bob (il falo', le parti del pannello) = un ds.b in piu' qui
 ; e BOB_TOTALI alzato di uno. Nessun codice da toccare.
 BobArray:
 ; Il falo' per PRIMO: e' scenografia, e chi ci passa davanti deve coprirlo.
 BobFalo:
 	ds.b	bob_Length		; il falo': stessa struct di tutti gli altri
+; L'ARMATURA POSATA subito dopo: e' un oggetto fermo per terra, e nemici e
+; player che le passano davanti la coprono. Quando la si indossa questo bob si
+; spegne e l'armatura la disegna il Player (Armatura.i).
+BobArma:
+	ds.b	bob_Length
 Enemies:
 	ds.b	bob_Length*ENEMY_COUNT	; array dei nemici
 Player:
 	ds.b	bob_Length		  		; struct del player
 BobPietra:
 	ds.b	bob_Length				; il proiettile: stessa struct di tutti gli altri
+; IL LASER DELL'ARMATURA per ultimo: e' un colpo di luce, e passa sopra a tutto,
+; pietra compresa.
+BobLaser:
+	ds.b	bob_Length
 
 ; PT PLAYER di Frank Wille (rinominato ptplayer.i per evitare la
 ; compilazione automatica dell'extension vscode-amiga-assembly).

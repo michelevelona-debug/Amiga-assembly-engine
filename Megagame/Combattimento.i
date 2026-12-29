@@ -67,6 +67,20 @@ Proiettile:
 	MOVEQ	#1,D1
 .fire_done:
 
+	; ----- IL FRONTE DEL FUOCO, per chi spara dopo -----
+	; Il fuoco lo legge questa routine e nessun altro: il laser dell'armatura
+	; (AggiornaLaser, che gira subito dopo) usa il fronte calcolato qui invece
+	; di rileggere joystick e barra e di tenersi un suo stato di "prima". FirePrev
+	; lo riscrive questa routine in fondo, quindi qui vale ancora il quadro
+	; scorso: e' proprio quello che serve.
+	CLR.W	FuocoFronte
+	TST.W	D1
+	BEQ.S	.fronte_fatto
+	TST.W	FirePrev
+	BNE.S	.fronte_fatto
+	MOVE.W	#1,FuocoFronte
+.fronte_fatto:
+
 	; ----- Il proiettile e' vivo? Lo dice la sua struct, non piu' una
 	; ----- variabile parallela.
 	TST.W	bob_Active(A2)
@@ -93,6 +107,12 @@ Proiettile:
 	TST.W	IntentX
 	BNE.W	.save_fire
 	TST.W	Player+bob_Grounded
+	BEQ.W	.save_fire
+	; CON L'ARMATURA NON SI LANCIANO PIETRE. Il controllo sopra non basta:
+	; in volo bob_Grounded torna a 1 appena l'armatura spinge contro il
+	; pavimento, e la pietra partirebbe senza la posa del lancio, che il
+	; foglio dell'armatura non ha. Le armi dell'armatura saranno un'altra cosa.
+	CMP.W	#ARMA_INDOSSATA,ArmaMappa
 	BEQ.W	.save_fire
 
 	; --- SPAWN! ---
@@ -226,6 +246,39 @@ Proiettile:
 	BRA.W	.save_fire
 
 .check_bullet_collision:
+	; I NEMICI: lo stesso ciclo che c'era qui, spostato in ColpisciNemici perche'
+	; lo usa anche il laser dell'armatura. La soglia della pietra e' quella di
+	; sempre, BULLET_HIT_DIST su tutti e due gli assi.
+	MOVE.W	#BULLET_HIT_DIST,ColpoSogliaX
+	MOVE.W	#BULLET_HIT_DIST,ColpoSogliaY
+	BSR.W	ColpisciNemici			; se prende un nemico la pietra si spegne
+
+.save_fire:
+	MOVE.W	D1,FirePrev
+.esci:
+	MOVEM.L	(SP)+,D0-D5/A0-A2
+	RTS
+
+* ColpisciNemici - un colpo contro i nemici
+*   E' il ciclo che stava in fondo a Proiettile, SPOSTATO e non riscritto: le
+*   stesse istruzioni, nello stesso ordine. Sono cambiate tre cose sole, ed e'
+*   tutto quello che serve perche' lo usino due colpi:
+*     - le uscite: dove si andava a .save_fire di Proiettile si esce;
+*     - la soglia: era BULLET_HIT_DIST immediato, adesso la legge da
+*       ColpoSogliaX/Y, che mette chi chiama. Proiettile ci mette ancora
+*       BULLET_HIT_DIST su tutti e due gli assi, quindi per la pietra i
+*       confronti sono gli stessi di prima;
+*     - salva e rimette i registri che usa.
+*   IN:  A2 = il colpo (BobPietra o BobLaser), ColpoSogliaX/Y = la distanza
+*        fra i centri sotto la quale c'e' l'impatto, asse per asse.
+*   Il primo nemico attivo abbastanza vicino perde bob_Damage(A2) punti ferita,
+*   passa in allarme e in recupero, e il colpo si spegne (bob_Active(A2) = 0):
+*   chi chiama lo sa guardando quel campo. A zero punti ferita il nemico passa
+*   da NemicoUcciso.
+*   DISTRUGGE: nulla.
+ColpisciNemici:
+	MOVEM.L	D0-D5/A0,-(SP)
+
 	; Centro del proiettile, calcolato una volta sola per tutto il ciclo.
 	MOVE.W	bob_WorldX(A2),D4
 	MOVE.W	bob_Larghezza(A2),D2
@@ -251,7 +304,7 @@ Proiettile:
 	BPL.S	.coll_absx
 	NEG.W	D2
 .coll_absx:
-	CMP.W	#BULLET_HIT_DIST,D2
+	CMP.W	ColpoSogliaX,D2			; la soglia di CHI CHIAMA, non piu' fissa
 	BGE.S	.coll_next
 
 	MOVE.W	bob_WorldY(A0),D2
@@ -262,7 +315,7 @@ Proiettile:
 	BPL.S	.coll_absy
 	NEG.W	D2
 .coll_absy:
-	CMP.W	#BULLET_HIT_DIST,D2
+	CMP.W	ColpoSogliaY,D2
 	BGE.S	.coll_next
 
 	; HIT!
@@ -278,20 +331,18 @@ Proiettile:
 	TST.W	bob_PF(A0)
 	BNE.S	.sfx_hit_alive
 	BSR.W	NemicoUcciso			; Active, punti e suono in un posto solo
-	BRA.S	.save_fire
+	BRA.S	.fine
 .sfx_hit_alive:
 	LEA		SfxNemicoColpito,A0
 	BSR.W	PlaySfx
-	BRA.S	.save_fire
+	BRA.S	.fine
 
 .coll_next:
 	LEA		bob_Length(A0),A0
 	DBRA	D0,.coll_loop
 
-.save_fire:
-	MOVE.W	D1,FirePrev
-.esci:
-	MOVEM.L	(SP)+,D0-D5/A0-A2
+.fine:
+	MOVEM.L	(SP)+,D0-D5/A0
 	RTS
 
 * Combattimento - lo scontro al CONTATTO fra player e nemici

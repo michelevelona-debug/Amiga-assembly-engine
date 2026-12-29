@@ -242,6 +242,8 @@ AUTOSCROLL_BIT		EQU		8
 	;   il GIRO - se si muovesse mentre mostra ancora il profilo vecchio
 	;     pattinerebbe, che e' il difetto che la frenata ha appena tolto. Qui
 	;     valgono TUTTI i fotogrammi, non una coda: il giro e' corto e intero.
+	;     Vale per i due giri, quello dell'omino e quello dell'armatura: in volo
+	;     si toglie solo l'orizzontale, e su e giu' restano liberi.
 	; Tutti e due si riconoscono dal foglio legato (e l'atterraggio anche dal
 	; fotogramma), cioe' dallo stesso stato che legge ScegliPosaPlayer per
 	; sapere quando lasciare la posa: non serve una variabile "sto atterrando"
@@ -254,6 +256,8 @@ AUTOSCROLL_BIT		EQU		8
 	CMP.L	#OMINO_LANCIO,D3
 	BEQ.S	.forsePasso
 	CMP.L	#OMINO_GIRO,D3
+	BEQ.S	.inchioda
+	CMP.L	#OMINO_ARMAGIRO,D3
 	BEQ.S	.inchioda
 	CMP.L	#OMINO_CADUTA,D3
 	BNE.S	.siMuove
